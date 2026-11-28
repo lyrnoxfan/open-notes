@@ -47,6 +47,9 @@ class BackupJson(
     },
 ) {
 
+    /** Trailing empty `"media":[]` member produced when a note is encoded without media. */
+    private val TRAILING_EMPTY_MEDIA = Regex(",\\s*\"media\"\\s*:\\s*\\[\\s*\\]\\s*$")
+
     fun encode(document: BackupDocument): ByteArray =
         json.encodeToString(BackupDocument.serializer(), document).toByteArray(Charsets.UTF_8)
 
@@ -74,8 +77,13 @@ class BackupJson(
         writer.write(",\"exportedAt\":${document.exportedAt},\"notes\":[")
         document.notes.forEachIndexed { index, note ->
             if (index > 0) writer.write(','.code)
+            // Encoding the note with an empty media list still emits a `"media":[]` member
+            // (encodeDefaults = true). Strip that placeholder before appending the streamed
+            // array, otherwise the note object would carry two `"media"` members.
             val plain = json.encodeToString(BackupNote.serializer(), note.copy(media = emptyList()))
-            writer.write(plain.dropLast(1))
+                .dropLast(1)
+                .replace(TRAILING_EMPTY_MEDIA, "")
+            writer.write(plain)
             writer.write(",\"media\":[")
             note.media.forEachIndexed { mediaIndex, media ->
                 if (mediaIndex > 0) writer.write(','.code)
