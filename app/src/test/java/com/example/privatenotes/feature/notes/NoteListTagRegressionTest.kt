@@ -35,6 +35,15 @@ class NoteListTagRegressionTest {
     private fun seed() {
         raw.notes.value = listOf(NoteEntity("one", "甲", "杭州", 1, 1), NoteEntity("two", "乙", "会议", 1, 1))
     }
+    @Test fun creationOrderIsIndependentOfLastEdit() {
+        val old = NoteWithTags(NoteEntity("one", "甲", "", 1, 5), listOf(a))
+        val recent = NoteWithTags(NoteEntity("two", "乙", "", 2, 3), listOf(b))
+        val rows = listOf(old, recent)
+        assertSame(rows, rows.orderedBy(NoteOrder.UPDATED))
+        assertEquals(listOf(recent, old), rows.orderedBy(NoteOrder.CREATED))
+        assertEquals(rows, rows.reversed().orderedBy(NoteOrder.OLDEST))
+    }
+
     @Test fun searchAndTagSelectionDoNotEraseOtherAvailableFilters() = runTest(dispatcher) {
         seed()
         val vm = NoteListViewModel({ repository }, FakeNoteSettings())
@@ -45,8 +54,11 @@ class NoteListTagRegressionTest {
         assertEquals(listOf("one"), vm.uiState.value.notes.map { it.note.id })
         assertEquals(setOf("a", "b"), vm.uiState.value.tags.map { it.id }.toSet())
         vm.onQueryChange("")
+        vm.startSelection("two")
         vm.onTagSelected("a")
         advanceTimeBy(1)
+        assertFalse(vm.uiState.value.isSelecting)
+        assertEquals("one", vm.uiState.value.notes.single().note.id)
         assertEquals(setOf("a", "b"), vm.uiState.value.tags.map { it.id }.toSet())
         collect.cancel()
     }

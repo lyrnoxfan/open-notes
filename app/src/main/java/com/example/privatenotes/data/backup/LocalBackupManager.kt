@@ -45,7 +45,7 @@ class LocalBackupManager(
                 file = archived.file,
             )
             statusStore.markLocalSuccess(timeSource.nowMillis())
-            pruneOldBackups()
+            pruneOldBackups(stored.name)
             return LocalBackupResult(
                 fileName = stored.name,
                 encrypted = archived.encrypted,
@@ -67,14 +67,13 @@ class LocalBackupManager(
 
     /**
      * Retention failure must not turn a successful, verified backup into a failure. The new
-     * file is already the newest and is never in the deleted range.
+     * file may sort below older names within the same second due to the random suffix.
      */
-    private suspend fun pruneOldBackups() {
+    private suspend fun pruneOldBackups(justWritten: String) {
         try {
             val keep = fixedRetention ?: retention()
             if (keep <= 0) return // 0 = keep every backup file
-            val files = directory.listBackupFiles().sortedByDescending { it.name }
-            files.drop(keep).forEach { directory.delete(it) }
+            backupsToPrune(directory.listBackupFiles(), justWritten, keep).forEach { directory.delete(it) }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -89,4 +88,16 @@ class LocalBackupManager(
         private const val MIME_PLAINTEXT = "application/json"
         private const val MIME_ENCRYPTED = "application/octet-stream"
     }
+}
+
+internal fun backupsToPrune(
+    files: List<BackupDirectoryEntry>,
+    justWritten: String,
+    keep: Int,
+): List<BackupDirectoryEntry> {
+    // A provider may take time to show the verified file. Defer cleanup in that case.
+    if (keep <= 0 || files.none { it.name == justWritten }) return emptyList()
+    return files.filterNot { it.name == justWritten || it.name.startsWith("private-notes-media-") }
+        .sortedByDescending { it.name }
+        .drop(keep - 1)
 }

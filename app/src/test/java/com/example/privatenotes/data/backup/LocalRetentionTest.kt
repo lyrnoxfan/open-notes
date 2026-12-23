@@ -72,11 +72,41 @@ class LocalRetentionTest {
     }
 
     @Test
+    fun protectsManualExportAndJustVerifiedFile() = runBlocking {
+        val manual = "private-notes-media-123.pnm"
+        directory.files[manual] = byteArrayOf(1)
+        directory.files["private-notes-20990101T000000Z-ffffff.pns"] = byteArrayOf(2)
+        statusStore.setLocalRetention(1)
+        repeat(3) {
+            val written = manager.backup()
+            assertEquals(setOf(manual, written.fileName), directory.files.keys)
+        }
+    }
+
+    @Test
     fun defaultIsThirtyAndClampsNegative() {
         assertEquals(30, statusStore.status.value.localRetention)
         statusStore.setLocalRetention(90)
         assertEquals(90, statusStore.status.value.localRetention)
         statusStore.setLocalRetention(-5)
         assertEquals("negative values clamp to 0 (keep all)", 0, statusStore.status.value.localRetention)
+    }
+}
+
+class BackupRetentionPolicyTest {
+    private fun entry(name: String) = BackupDirectoryEntry(name, name, 1, 0)
+    private val newest = entry("private-notes-20261223T000000Z-000000.pns")
+    private val earlier = entry("private-notes-20261223T000000Z-ffffff.pns")
+    private val manual = entry("private-notes-media-123.pnm")
+    private val files = listOf(earlier, manual, newest)
+
+    @Test fun sameSecondAndManualExports() {
+        assertEquals(listOf(earlier), backupsToPrune(files, newest.name, 1))
+        assertTrue(backupsToPrune(files, newest.name, 2).isEmpty())
+    }
+
+    @Test fun noCleanupForUnlimitedOrStaleListing() {
+        assertTrue(backupsToPrune(files, newest.name, 0).isEmpty())
+        assertTrue(backupsToPrune(files, "missing", 1).isEmpty())
     }
 }

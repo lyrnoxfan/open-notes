@@ -26,6 +26,14 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+enum class NoteOrder { UPDATED, CREATED, OLDEST }
+
+internal fun List<NoteWithTags>.orderedBy(order: NoteOrder) = when (order) {
+    NoteOrder.UPDATED -> this // Already ordered by the DAO.
+    NoteOrder.CREATED -> sortedByDescending { it.note.createdAt }
+    NoteOrder.OLDEST -> sortedBy { it.note.createdAt }
+}
+
 data class NoteListUiState(
     val notes: List<NoteWithTags> = emptyList(),
     val tags: List<TagEntity> = emptyList(),
@@ -37,6 +45,7 @@ data class NoteListUiState(
     /** Notes picked for batch deletion; empty while no selection is going on. */
     val selection: Set<String> = emptySet(),
     val trashEnabled: Boolean = true,
+    val order: NoteOrder = NoteOrder.UPDATED,
 ) {
     val isFiltering: Boolean get() = query.isNotBlank() || selectedTagId != null
 
@@ -60,6 +69,9 @@ class NoteListViewModel(
 ) : ViewModel() {
 
     private val query = MutableStateFlow("")
+    private val order = MutableStateFlow(NoteOrder.UPDATED)
+
+    fun setOrder(value: NoteOrder) { order.value = value }
     private val selectedTagId = MutableStateFlow<String?>(null)
     private val selection = MutableStateFlow<Set<String>>(emptySet())
 
@@ -91,13 +103,21 @@ class NoteListViewModel(
         if (selected != null && tags.none { it.id == selected }) selectedTagId.value = null
     }
 
-    private val listData = combine(results, availableTags, query, selectedTagId) { notes, tags, term, tagId ->
-        ListData(notes, tags, term, tagId)
+    private val sortedResults = combine(results, order) { notes, mode ->
+        val sorted = if (mode == NoteOrder.UPDATED) notes else {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { notes.orderedBy(mode) }
+        }
+        sorted to mode
+    }
+
+    private val listData = combine(sortedResults, availableTags, query, selectedTagId) { result, tags, term, tagId ->
+        ListData(result.first, tags, term, tagId) to result.second
     }
 
     val uiState: StateFlow<NoteListUiState> =
-        combine(listData, selection, noteSettings.trashEnabled) { data, picked, trashOn ->
+        combine(listData, selection, noteSettings.trashEnabled) { (data, mode), picked, trashOn ->
             NoteListUiState(
+                order = mode,
                 notes = data.notes,
                 tags = data.tags,
                 query = data.term,
@@ -122,14 +142,17 @@ class NoteListViewModel(
             )
 
     fun onQueryChange(value: String) {
+        if (query.value != value) clearSelection()
         query.value = value
     }
 
     fun onTagSelected(tagId: String?) {
+        clearSelection()
         selectedTagId.value = if (selectedTagId.value == tagId) null else tagId
     }
 
     fun clearFilters() {
+        clearSelection()
         query.value = ""
         selectedTagId.value = null
     }

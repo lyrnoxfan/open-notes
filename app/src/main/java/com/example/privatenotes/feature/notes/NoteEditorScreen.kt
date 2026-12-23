@@ -33,6 +33,12 @@ import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.flow.drop
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.automirrored.outlined.Redo
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material3.Surface
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.MoreVert
@@ -133,6 +139,7 @@ fun NoteEditorScreen(
         onRemoveTag = viewModel::removeTag,
         onBack = onBack,
         onFlush = viewModel::flushInBackground,
+        onHistory = viewModel::stepHistory,
         onRemoveMedia = viewModel::removeMedia,
         viewModelMediaImagePreview = viewModel::mediaImagePreview,
         viewModelMediaVideoSource = viewModel::mediaVideoSource,
@@ -174,6 +181,7 @@ internal fun EditorContent(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onFlush: () -> Unit = {},
+    onHistory: (Boolean) -> EditorHistory.Result? = { null },
     mediaContent: @Composable (String, Int) -> Unit = { _, _ -> },
     onRemoveMedia: (com.example.privatenotes.data.media.NoteMediaEntity) -> Unit = {},
     viewModelMediaImagePreview: suspend (com.example.privatenotes.data.media.NoteMediaEntity) -> android.graphics.Bitmap = { error("媒体预览不可用") },
@@ -196,6 +204,15 @@ internal fun EditorContent(
     // asynchronous String snapshots. The state-based field exposes its real scroll state and
     // does not issue the legacy field's stale selection-at-focus bring-into-view request.
     val bodyState = rememberTextFieldState(state.content, TextRange.Zero)
+    fun stepHistory(redo: Boolean) {
+        // Drain input before changing direction, even if snapshotFlow hasn't resumed yet.
+        onContentChange(bodyState.text.toString())
+        val change = onHistory(redo) ?: return
+        if (!change.title) bodyState.edit {
+            replace(0, length, change.text)
+            selection = TextRange(change.caret)
+        }
+    }
     val currentOnContentChange by rememberUpdatedState(onContentChange)
     LaunchedEffect(bodyState) {
         snapshotFlow { bodyState.text.toString() }.drop(1).collect { currentOnContentChange(it) }
@@ -306,7 +323,14 @@ internal fun EditorContent(
                     }
                 },
                 title = {
-                    Text(
+                    if ((state.saveStatus as? SaveStatus.Failed)?.retryable == true) {
+                        TextButton(enabled = !state.mediaBusy, onClick = {
+                            onContentChange(bodyState.text.toString())
+                            onFlush()
+                        }, modifier = Modifier.testTag(EditorTags.STATUS)) {
+                            Text(stringResource(R.string.editor_retry_save), color = MaterialTheme.colorScheme.error)
+                        }
+                    } else Text(
                         text = state.saveStatus.label(),
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.testTag(EditorTags.STATUS),
@@ -319,12 +343,26 @@ internal fun EditorContent(
                     )
                 },
                 actions = {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    ) {
+                        Row {
+                            IconButton(enabled = state.canUndo && !state.mediaBusy, onClick = { stepHistory(false) }) {
+                                Icon(Icons.AutoMirrored.Outlined.Undo, stringResource(R.string.editor_undo), Modifier.size(21.dp))
+                            }
+                            IconButton(enabled = state.canRedo && !state.mediaBusy, onClick = { stepHistory(true) }) {
+                                Icon(Icons.AutoMirrored.Outlined.Redo, stringResource(R.string.editor_redo), Modifier.size(21.dp))
+                            }
+                        }
+                    }
                     IconButton(onClick = {
                         onContentChange(bodyState.text.toString())
                         onTogglePreview()
                     }) {
                         Icon(
-                            imageVector = Icons.Outlined.Visibility,
+                            imageVector = if (state.isPreview) Icons.Outlined.Edit else Icons.Outlined.Visibility,
                             contentDescription = stringResource(
                                 if (state.isPreview) R.string.editor_edit else R.string.editor_preview,
                             ),
@@ -385,7 +423,26 @@ internal fun EditorContent(
                     .fillMaxSize()
                     .padding(horizontal = 24.dp),
             ) {
-                if (!bodyImeVisible) {
+                if (state.isPreview) {
+                    Text(
+                        text = stringResource(R.string.editor_reading),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 12.dp, bottom = 6.dp),
+                    )
+                    if (state.title.isNotBlank()) {
+                        Text(state.title, style = MaterialTheme.typography.headlineSmall,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (state.tags.isNotEmpty()) {
+                        Text(state.tags.joinToString("   ") { "#${it.name}" },
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 6.dp))
+                    }
+                    HorizontalDivider(Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                } else if (!bodyImeVisible) {
                     EditorTitle(
                         title = state.title,
                         onTitleChange = onTitleChange,
@@ -400,7 +457,7 @@ internal fun EditorContent(
 
                 }
                 // Keep insertion actions reachable while typing at a body caret.
-                mediaContent(bodyState.text.toString(), bodyState.selection.end)
+                if (!state.isPreview) mediaContent(bodyState.text.toString(), bodyState.selection.end)
 
                 // One shared box for both modes: the geometry cannot differ between them.
                 Box(modifier = Modifier.fillMaxWidth().weight(1f)) {

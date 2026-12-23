@@ -44,7 +44,7 @@ sealed interface SaveStatus {
     data class Saved(val atMillis: Long) : SaveStatus
 
     /** The write genuinely failed. Never shown as "saved". */
-    data class Failed(val message: String) : SaveStatus
+    data class Failed(val message: String, val retryable: Boolean = true) : SaveStatus
 }
 
 /** A tag chip in the editor; [id] is null while the note has not been created yet. */
@@ -68,6 +68,8 @@ data class NoteEditorUiState(
     val mediaBusy: Boolean = false,
     val mediaError: String? = null,
     val bodyMutationRevision: Long = 0,
+    val canUndo: Boolean = false,
+    val canRedo: Boolean = false,
 ) {
     val tags: List<EditorTag>
         get() = persistedTags.map { EditorTag(it.id, it.name) } +
@@ -119,6 +121,7 @@ class NoteEditorViewModel(
 
     private val mutex = Mutex()
     private var revision = 0L
+    private val history = EditorHistory()
     private var persistedRevision = 0L
     private var noteId: String? = existingNoteId
     private var deleted = false
@@ -256,11 +259,14 @@ class NoteEditorViewModel(
 
     /** Called only after the media and the body were committed in one transaction. */
     private fun markMediaBodyPersisted(body: String) {
+        // Replaying text must never resurrect references to removed attachments.
+        history.clear()
         preMediaBodyEcho = _uiState.value.content.takeIf { it != body }
         revision += 1
         persistedRevision = revision
         pending.value = null
         _uiState.update { it.copy(content = body, bodyMutationRevision = it.bodyMutationRevision + 1,
+            canUndo = false, canRedo = false,
             saveStatus = SaveStatus.Saved(timeSource.nowMillis())) }
     }
 
@@ -349,22 +355,37 @@ class NoteEditorViewModel(
                 catch (e: Exception) {
                     _uiState.update { it.copy(content = before.content,
                         bodyMutationRevision = it.bodyMutationRevision + 1,
-                        mediaError = e.message ?: "媒体编辑未能保存", saveStatus = SaveStatus.Failed(e.message ?: SAVE_ERROR)) }
+                        mediaError = e.message ?: "媒体编辑未能保存", saveStatus = SaveStatus.Failed(e.message ?: SAVE_ERROR, retryable = false)) }
                 } finally { _uiState.update { it.copy(mediaBusy = false) } }
             }
         } else edit(content = value)
     }
 
-    private fun edit(title: String? = null, content: String? = null) {
+    internal fun stepHistory(redo: Boolean): EditorHistory.Result? {
+        val current = _uiState.value
+        if (deleted || deleting || !current.isLoaded || current.mediaBusy || current.loadError != null) return null
+        val result = history.step(redo, current.title, current.content) ?: return null
+        preMediaBodyEcho = null
+        if (result.title) edit(title = result.text, replay = true)
+        else edit(content = result.text, replay = true)
+        return result
+    }
+
+    private fun edit(title: String? = null, content: String? = null, replay: Boolean = false) {
         if (deleted || deleting || !_uiState.value.isLoaded || _uiState.value.loadError != null) return
         val current = _uiState.value
         val nextTitle = title ?: current.title
         val nextContent = content ?: current.content
         if (nextTitle == current.title && nextContent == current.content) return
+        if (!replay) {
+            if (title != null) history.record(true, current.title, nextTitle)
+            if (content != null) history.record(false, current.content, nextContent)
+        }
 
         revision += 1
         _uiState.update {
-            it.copy(title = nextTitle, content = nextContent, saveStatus = SaveStatus.Pending)
+            it.copy(title = nextTitle, content = nextContent, saveStatus = SaveStatus.Pending,
+                canUndo = history.canUndo, canRedo = history.canRedo)
         }
         pending.value = Snapshot(revision, nextTitle, nextContent)
     }
@@ -413,7 +434,7 @@ class NoteEditorViewModel(
                 } catch (cancellation: CancellationException) {
                     throw cancellation
                 } catch (failure: Throwable) {
-                    _uiState.update { it.copy(saveStatus = SaveStatus.Failed(failure.message ?: DELETE_ERROR)) }
+                    _uiState.update { it.copy(saveStatus = SaveStatus.Failed(failure.message ?: DELETE_ERROR, retryable = false)) }
                 } finally {
                     deleting = false
                 }

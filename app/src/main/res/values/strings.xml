@@ -20,7 +20,15 @@
     <string name="note_list_batch_confirm_title">永久删除 %1$d 篇笔记？</string>
     <string name="note_list_batch_confirm_body">回收站已关闭，删除后无法恢复。</string>
 
-    <string name="note_list_search_hint">搜索正文</string>
+    <string name="note_list_search_hint">搜索标题或正文</string>
+    <string name="note_total">共 %1$d 篇 · %2$s</string>
+    <string name="note_matches">找到 %1$d 篇 · %2$s</string>
+    <string name="note_sort">笔记排序</string>
+    <string name="note_current_order">当前排序</string>
+    <string name="order_updated">最近修改</string>
+    <string name="order_created">最新创建</string>
+    <string name="order_oldest">最早创建</string>
+    <string name="editor_retry_save">保存失败，重试</string>
     <string name="note_list_clear_search">清除搜索</string>
     <string name="note_list_undo">撤销</string>
     <string name="note_list_moved_to_trash">已移入回收站</string>
@@ -32,6 +40,9 @@
     <string name="editor_title_hint">标题</string>
     <string name="editor_content_hint">开始写…</string>
     <string name="editor_back">返回</string>
+    <string name="editor_undo">撤销上一步</string>
+    <string name="editor_redo">重做上一步</string>
+    <string name="editor_reading">阅读模式</string>
     <string name="editor_more">更多</string>
     <string name="editor_delete">删除这篇笔记</string>
     <string name="editor_delete_confirm_title">永久删除这篇笔记？</string>
@@ -140,7 +151,7 @@
     <string name="backup_reauthorize">重新授权</string>
     <string name="backup_local_none">尚未选择本地备份目录。</string>
     <string name="backup_local_permission_lost">目录授权已失效，请重新授权。</string>
-    <string name="backup_local_hint">每天自动生成一份完整备份，保留最近 30 份。自动备份是不加密的流式文件；需要加密时使用“立即备份”并设置密码。备份密码不会被保存。</string>
+    <string name="backup_local_hint">每天自动备份，按下方设置保留。自动备份未加密，请选择私密目录。需要加密时，点“立即备份”并设置密码。请自行保管密码。</string>
     <string name="backup_backup_now">立即备份</string>
     <string name="backup_last_success">最近成功：%1$s</string>
     <string name="backup_never">从未成功</string>

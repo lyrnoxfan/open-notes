@@ -169,7 +169,7 @@ class SwipeDeleteRegressionTest {
             container.tagRepository.attachTag(b, work)
         }
         ready(a)
-        compose.onNodeWithText("搜索正文").assertExists()
+        compose.onNodeWithText("搜索标题或正文").assertExists()
         compose.onNodeWithTag(NoteListTags.SEARCH).performTextInput("杭州西湖")
         compose.waitUntil(10000) { compose.onAllNodesWithTag("note_row_$b").fetchSemanticsNodes().isEmpty() }
         row(a).assertExists()

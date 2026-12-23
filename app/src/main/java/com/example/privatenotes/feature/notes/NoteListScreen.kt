@@ -1,5 +1,10 @@
 package com.example.privatenotes.feature.notes
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.automirrored.outlined.Sort
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -123,9 +128,8 @@ fun NoteListScreen(
         onOpenTrash = onOpenTrash,
         onOpenSettings = onOpenSettings,
         onQueryChange = viewModel::onQueryChange,
-        onTagSelected = { name ->
-            viewModel.onTagSelected(state.tags.firstOrNull { it.name == name }?.id)
-        },
+        onTagSelected = viewModel::onTagSelected,
+        onOrder = viewModel::setOrder,
         onClearFilters = viewModel::clearFilters,
         onDeleteNote = { noteId ->
             viewModel.deleteNote(noteId)
@@ -193,8 +197,12 @@ internal fun NoteListContent(
     onClearSelection: () -> Unit,
     onDeleteSelected: () -> Unit,
     modifier: Modifier = Modifier,
+    onOrder: (NoteOrder) -> Unit = {},
 ) {
     var confirmPermanentDelete by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = state.isSelecting || state.isFiltering) {
+        if (state.isSelecting) onClearSelection() else onClearFilters()
+    }
 
     if (confirmPermanentDelete) {
         AlertDialog(
@@ -234,6 +242,8 @@ internal fun NoteListContent(
                 )
             } else {
                 ListTopBar(
+                    state = state,
+                    onOrder = onOrder,
                     onOpenTrash = onOpenTrash,
                     onOpenSettings = onOpenSettings,
                     trashEnabled = state.trashEnabled,
@@ -241,7 +251,7 @@ internal fun NoteListContent(
             }
         },
         floatingActionButton = {
-            FloatingActionButton(
+            if (!state.isSelecting && state.errorMessage == null) FloatingActionButton(
                 onClick = onCreateNote,
                 modifier = Modifier.testTag(NoteListTags.CREATE),
                 shape = MaterialTheme.shapes.large,
@@ -364,23 +374,54 @@ internal fun NoteListContent(
 
 }
 
+private fun NoteOrder.labelRes() = when (this) {
+    NoteOrder.UPDATED -> R.string.order_updated
+    NoteOrder.CREATED -> R.string.order_created
+    NoteOrder.OLDEST -> R.string.order_oldest
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ListTopBar(
+    state: NoteListUiState,
+    onOrder: (NoteOrder) -> Unit,
     onOpenTrash: () -> Unit,
     onOpenSettings: () -> Unit,
     trashEnabled: Boolean,
 ) {
     TopAppBar(
         title = {
-            Text(
-                text = stringResource(R.string.app_name),
-                style = MaterialTheme.typography.headlineSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Column {
+                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, maxLines = 1)
+                if (!state.isLoading && state.errorMessage == null) {
+                    Text(
+                        stringResource(if (state.isFiltering) R.string.note_matches else R.string.note_total,
+                            state.notes.size, stringResource(state.order.labelRes())),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         },
         actions = {
+            Box {
+                var expanded by remember { mutableStateOf(false) }
+                IconButton(onClick = { expanded = true }) {
+                    Icon(Icons.AutoMirrored.Outlined.Sort, stringResource(R.string.note_sort))
+                }
+                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    NoteOrder.entries.forEach { mode ->
+                        DropdownMenuItem(
+                            text = { Text(stringResource(mode.labelRes())) },
+                            trailingIcon = {
+                                if (state.order == mode) Icon(Icons.Filled.CheckCircle, stringResource(R.string.note_current_order))
+                            },
+                            onClick = { expanded = false; onOrder(mode) },
+                        )
+                    }
+                }
+            }
             IconButton(
                 onClick = onOpenSettings,
                 modifier = Modifier.testTag(NoteListTags.SETTINGS),
