@@ -169,13 +169,23 @@ class SwipeDeleteRegressionTest {
             container.tagRepository.attachTag(b, work)
         }
         ready(a)
-        compose.onNodeWithText("搜索标题或正文").assertExists()
+        ready(b)
+        compose.onNodeWithText(compose.activity.getString(R.string.note_list_search_hint)).assertExists()
         compose.onNodeWithTag(NoteListTags.SEARCH).performTextInput("杭州西湖")
-        compose.waitUntil(10000) { compose.onAllNodesWithTag("note_row_$b").fetchSemanticsNodes().isEmpty() }
+        // Both rows disappear during debounce. Wait for the matching row to return,
+        // not just for the other row to disappear from the initial list.
+        compose.waitUntil(10000) {
+            compose.onAllNodesWithTag("note_row_$b").fetchSemanticsNodes().isEmpty() &&
+                compose.onAllNodesWithTag("note_row_$a").fetchSemanticsNodes().size == 1
+        }
         row(a).assertExists()
+        row(b).assertDoesNotExist()
         evidence("04-chinese-body-search")
         compose.onNodeWithTag(NoteListTags.SEARCH).performTextReplacement("完全没有的词")
-        compose.waitUntil(10000) { compose.onAllNodesWithTag("note_row_$a").fetchSemanticsNodes().isEmpty() }
+        val noMatch = compose.activity.getString(R.string.note_list_no_match)
+        compose.waitUntil(10000) { compose.onAllNodesWithText(noMatch).fetchSemanticsNodes().size == 1 }
+        row(a).assertDoesNotExist()
+        row(b).assertDoesNotExist()
         compose.onNodeWithText("旅行").assertExists()
         compose.onNodeWithText("工作").assertExists()
     }
