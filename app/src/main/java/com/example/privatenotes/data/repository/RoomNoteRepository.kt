@@ -6,7 +6,11 @@ import com.example.privatenotes.data.local.DeletionMarkerEntity
 import com.example.privatenotes.data.local.NoteEntity
 import com.example.privatenotes.data.local.NoteWithTags
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import java.util.UUID
+
+// Leave room for timestamp parameters on SQLite builds with the 999-bind limit.
+private const val BATCH_SIZE = 900
 
 /** Room-backed [NoteRepository]. */
 class RoomNoteRepository(
@@ -23,6 +27,11 @@ class RoomNoteRepository(
 
     override fun observeNotes(term: String, tagId: String?): Flow<List<NoteWithTags>> =
         noteDao.observeNotesWithTags(LikePattern.escape(term.trim()), tagId)
+
+    override fun observePreviews(term: String, tagId: String?) =
+        noteDao.observePreviews(LikePattern.escape(term.trim()), tagId)
+
+    override fun observeActiveTags() = database.tagDao().observeActiveTags().distinctUntilChanged()
 
     override fun search(term: String): Flow<List<NoteEntity>> =
         noteDao.search(LikePattern.escape(term))
@@ -44,39 +53,52 @@ class RoomNoteRepository(
         return id
     }
 
-    override suspend fun updateNote(id: String, title: String, content: String) = database.withTransaction {
-        val existing = noteDao.findById(id)
+    override suspend fun updateNote(id: String, title: String, content: String) {
         // The note may have been deleted while an editor still held unsaved input; a stale
         // write must not resurrect it.
-        if (existing == null || existing.deletedAt != null) {
-            // A no-op must not be reported by the editor as a successful save.
+        if (noteDao.updateActive(id, title, content, timeSource.nowMillis()) == 0) {
             throw IllegalStateException("笔记已被删除，无法保存；当前输入仍保留在编辑器中")
         }
-
-        // Strictly increasing timestamps keep "newest edit wins" meaningful for §9.5 merges,
-        // even when the device clock steps backwards.
-        val updatedAt = maxOf(timeSource.nowMillis(), existing.updatedAt + 1)
-
-        noteDao.update(existing.copy(title = title, content = content, updatedAt = updatedAt))
     }
 
-    override suspend fun moveToTrash(id: String) = database.withTransaction {
-        noteDao.moveToTrash(id, updatedTimestampFor(id))
+    override suspend fun moveToTrash(id: String) {
+        moveToTrashAll(listOf(id))
     }
 
-    override suspend fun moveToTrashAll(ids: List<String>) {
-        if (ids.isEmpty()) return
-        database.withTransaction {
-            // Per-row stamping keeps the strictly-increasing updatedAt rule that §9.5 merges
-            // depend on, even though every row lands in the same transaction.
-            for (id in ids) {
-                noteDao.moveToTrash(id, updatedTimestampFor(id))
-            }
+    override suspend fun moveToTrashAll(ids: List<String>): List<String> = database.withTransaction {
+        val now = timeSource.nowMillis()
+        ids.distinct().chunked(BATCH_SIZE).flatMap { batch ->
+            val active = noteDao.activeStamps(batch).map { it.id }
+            if (active.isNotEmpty()) noteDao.trashBatch(active, now)
+            active
         }
     }
 
-    override suspend fun restoreFromTrash(id: String) = database.withTransaction {
-        noteDao.restoreFromTrash(id, updatedTimestampFor(id))
+    override suspend fun restoreFromTrash(id: String) {
+        restoreFromTrashAll(listOf(id))
+    }
+
+    override suspend fun restoreFromTrashAll(ids: List<String>): Int = database.withTransaction {
+        val now = timeSource.nowMillis()
+        ids.chunked(BATCH_SIZE).sumOf { noteDao.restoreBatch(it, now) }
+    }
+
+    override suspend fun deletePermanentlyAll(ids: List<String>): List<String> = database.withTransaction {
+        val now = timeSource.nowMillis()
+        ids.distinct().chunked(BATCH_SIZE).flatMap { batch ->
+            noteDao.activeStamps(batch).map { note ->
+                markerDao.insert(
+                    DeletionMarkerEntity(
+                        noteId = note.id,
+                        deletedAt = maxOf(now, note.updatedAt + 1),
+                        lastKnownUpdatedAt = note.updatedAt,
+                        schemaVersion = DeletionMarkerEntity.CURRENT_FORMAT_VERSION,
+                    ),
+                )
+                noteDao.deleteById(note.id)
+                note.id
+            }
+        }
     }
 
     override suspend fun permanentlyDelete(id: String) {
@@ -94,26 +116,6 @@ class RoomNoteRepository(
                 ),
             )
             noteDao.deleteById(id)
-        }
-    }
-
-    override suspend fun deletePermanentlyAll(ids: List<String>) {
-        if (ids.isEmpty()) return
-        database.withTransaction {
-            for (id in ids) {
-                val note = noteDao.findById(id) ?: continue
-                markerDao.insert(
-                    DeletionMarkerEntity(
-                        noteId = note.id,
-                        // Strictly newer than the note itself: the marker must out-rank any
-                        // backup row carrying the note's own updatedAt (§9.5).
-                        deletedAt = maxOf(timeSource.nowMillis(), note.updatedAt + 1),
-                        lastKnownUpdatedAt = note.updatedAt,
-                        schemaVersion = DeletionMarkerEntity.CURRENT_FORMAT_VERSION,
-                    ),
-                )
-                noteDao.deleteById(note.id)
-            }
         }
     }
 
@@ -140,10 +142,4 @@ class RoomNoteRepository(
     }
 
     override suspend fun activeNoteCount(): Int = noteDao.countActive()
-
-    private suspend fun updatedTimestampFor(id: String): Long {
-        val existing = noteDao.findById(id)
-        val previous = existing?.updatedAt ?: 0L
-        return maxOf(timeSource.nowMillis(), previous + 1)
-    }
 }

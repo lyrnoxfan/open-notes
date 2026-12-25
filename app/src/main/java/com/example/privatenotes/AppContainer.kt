@@ -227,7 +227,6 @@ class AppContainer(context: Context) {
     val backupImporter: BackupImporter by lazy {
         BackupImporter(
             source = backupDocumentSource,
-            archive = backupArchiveService,
             merger = backupMerger,
             localBackupManager = localBackupManager,
             streamingProvider = { com.example.privatenotes.data.backup.StreamingMediaArchive(database) },

@@ -2,6 +2,7 @@ package com.example.privatenotes.data.repository
 
 import com.example.privatenotes.data.local.NoteEntity
 import com.example.privatenotes.data.local.NoteWithTags
+import com.example.privatenotes.data.local.TagEntity
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -25,6 +26,11 @@ interface NoteRepository {
      */
     fun observeNotes(term: String = "", tagId: String? = null): Flow<List<NoteWithTags>>
 
+    /** List only: bodies are excerpts. Always use findById for editing. */
+    fun observePreviews(term: String, tagId: String?): Flow<List<NoteWithTags>>
+
+    fun observeActiveTags(): Flow<List<TagEntity>>
+
     /** Inclusive search over title and body (§7.3). */
     fun search(term: String): Flow<List<NoteEntity>>
 
@@ -37,10 +43,12 @@ interface NoteRepository {
 
     suspend fun moveToTrash(id: String)
 
-    /** Moves a batch of notes into the trash in one transaction (batch delete, §4.3). */
-    suspend fun moveToTrashAll(ids: List<String>)
+    /** Returns only IDs actually moved by this transaction, so undo never touches older trash. */
+    suspend fun moveToTrashAll(ids: List<String>): List<String>
 
     suspend fun restoreFromTrash(id: String)
+
+    suspend fun restoreFromTrashAll(ids: List<String>): Int
 
     /**
      * Permanently removes a trashed note and leaves a deletion marker behind (§5.3, §8).
@@ -54,7 +62,7 @@ interface NoteRepository {
      * Permanently removes notes without a trip through the trash, leaving markers, for when the
      * user has turned the trash off (§8). One transaction for the whole batch.
      */
-    suspend fun deletePermanentlyAll(ids: List<String>)
+    suspend fun deletePermanentlyAll(ids: List<String>): List<String>
 
     /** Clears notes whose 30-day trash window has expired, leaving markers (§8). */
     suspend fun purgeExpiredTrash(nowMillis: Long): Int

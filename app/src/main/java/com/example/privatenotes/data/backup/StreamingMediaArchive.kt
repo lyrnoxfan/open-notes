@@ -70,7 +70,7 @@ class StreamingMediaArchive(private val database: AppDatabase) {
             bytes.copyInto(metadata, at); at += bytes.size
         }
         // Decode without treating metadata placeholders as embedded Base64 payloads.
-        val doc = kotlinx.serialization.json.Json { ignoreUnknownKeys = false }
+        val doc = kotlinx.serialization.json.Json
             .decodeFromString(BackupDocument.serializer(), metadata.toString(Charsets.UTF_8))
         validateMetadata(doc)
         val dao = database.backupDao()

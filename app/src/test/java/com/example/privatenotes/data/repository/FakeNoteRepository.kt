@@ -2,11 +2,12 @@ package com.example.privatenotes.data.repository
 
 import com.example.privatenotes.data.local.NoteEntity
 import com.example.privatenotes.data.local.NoteWithTags
+import com.example.privatenotes.data.local.TagEntity
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
-import java.util.UUID
+import kotlinx.coroutines.flow.flowOf
 
 /**
  * In-memory [NoteRepository] for editor tests.
@@ -35,7 +36,11 @@ class FakeNoteRepository : NoteRepository {
     override fun observeTrash(): Flow<List<NoteEntity>> = notes.map { rows -> rows.filter { it.deletedAt != null } }
 
     override fun observeNotes(term: String, tagId: String?): Flow<List<NoteWithTags>> =
-        notes.map { list -> list.map { NoteWithTags(it, emptyList()) } }
+        observeActiveNotes().map { list -> list.map { NoteWithTags(it, emptyList()) } }
+
+    override fun observePreviews(term: String, tagId: String?) = observeNotes(term, tagId)
+
+    override fun observeActiveTags(): Flow<List<TagEntity>> = flowOf(emptyList())
 
     override fun search(term: String): Flow<List<NoteEntity>> = notes
 
@@ -79,13 +84,21 @@ class FakeNoteRepository : NoteRepository {
         notes.value = notes.value.map { if (it.id == id) it.copy(deletedAt = it.updatedAt + 1, updatedAt = it.updatedAt + 1) else it }
     }
 
-    override suspend fun moveToTrashAll(ids: List<String>) {
+    override suspend fun moveToTrashAll(ids: List<String>): List<String> {
         if (failDeletes) throw IllegalStateException("delete failed")
-        ids.forEach { moveToTrash(it) }
+        val active = notes.value.filter { it.id in ids && it.deletedAt == null }.map { it.id }
+        active.forEach { moveToTrash(it) }
+        return active
     }
 
     override suspend fun restoreFromTrash(id: String) {
         notes.value = notes.value.map { if (it.id == id) it.copy(deletedAt = null, updatedAt = it.updatedAt + 1) else it }
+    }
+
+    override suspend fun restoreFromTrashAll(ids: List<String>): Int {
+        val trash = notes.value.filter { it.id in ids && it.deletedAt != null }
+        trash.forEach { restoreFromTrash(it.id) }
+        return trash.size
     }
 
     override suspend fun permanentlyDelete(id: String) {
@@ -93,9 +106,11 @@ class FakeNoteRepository : NoteRepository {
         notes.value = notes.value.filterNot { it.id == id }
     }
 
-    override suspend fun deletePermanentlyAll(ids: List<String>) {
+    override suspend fun deletePermanentlyAll(ids: List<String>): List<String> {
         if (failDeletes) throw IllegalStateException("delete failed")
-        ids.forEach { permanentlyDelete(it) }
+        val active = notes.value.filter { it.id in ids && it.deletedAt == null }.map { it.id }
+        active.forEach { permanentlyDelete(it) }
+        return active
     }
 
     override suspend fun purgeExpiredTrash(nowMillis: Long): Int = 0

@@ -72,6 +72,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -84,6 +85,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.privatenotes.ui.theme.LocalActionColors
 import com.example.privatenotes.R
+import com.example.privatenotes.data.NoteOrder
 import com.example.privatenotes.data.local.NoteWithTags
 import com.example.privatenotes.ui.components.TagFilterRow
 import com.example.privatenotes.ui.components.TagLabelRow
@@ -119,6 +121,29 @@ fun NoteListScreen(
     val undoLabel = stringResource(R.string.note_list_undo)
     val deletedLabel = stringResource(R.string.note_list_moved_to_trash)
     val deletedPermanentLabel = stringResource(R.string.note_list_deleted_permanent)
+    val deleteFailed = stringResource(R.string.note_list_delete_failed)
+    val restoreFailed = stringResource(R.string.note_list_restore_failed)
+
+    fun reportDelete(ids: List<String>, trashOn: Boolean) {
+        scope.launch {
+            when {
+                ids.isEmpty() -> snackbarHostState.showSnackbar(deleteFailed)
+                !trashOn -> snackbarHostState.showSnackbar(deletedPermanentLabel)
+                else -> {
+                    val result = snackbarHostState.showSnackbar(
+                        message = deletedLabel,
+                        actionLabel = undoLabel,
+                        duration = SnackbarDuration.Short,
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        viewModel.restoreSelected(ids) { success ->
+                            if (!success) scope.launch { snackbarHostState.showSnackbar(restoreFailed) }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     NoteListContent(
         state = state,
@@ -132,42 +157,15 @@ fun NoteListScreen(
         onOrder = viewModel::setOrder,
         onClearFilters = viewModel::clearFilters,
         onDeleteNote = { noteId ->
-            viewModel.deleteNote(noteId)
-            scope.launch {
-                val result = snackbarHostState.showSnackbar(
-                    message = deletedLabel,
-                    actionLabel = undoLabel,
-                    duration = SnackbarDuration.Short,
-                )
-                if (result == SnackbarResult.ActionPerformed) viewModel.undoDelete(noteId)
-            }
+            viewModel.deleteNote(noteId) { reportDelete(it, trashOn = true) }
         },
         onToggleSelected = viewModel::toggleSelected,
         onStartSelection = viewModel::startSelection,
         onSelectAll = viewModel::selectAll,
         onClearSelection = viewModel::clearSelection,
         onDeleteSelected = {
-            // Nothing to delete means nothing to report, and no snackbar to offer an undo for.
-            if (state.selection.isEmpty()) return@NoteListContent
-            val ids = state.selection.toList()
             val trashOn = state.trashEnabled
-            viewModel.deleteSelected { deleted ->
-                // The snackbar must describe what happened, not what was attempted: an undo
-                // action over a failed write restores nothing.
-                scope.launch {
-                    if (deleted == 0) return@launch
-                    if (trashOn) {
-                        val result = snackbarHostState.showSnackbar(
-                            message = deletedLabel,
-                            actionLabel = undoLabel,
-                            duration = SnackbarDuration.Short,
-                        )
-                        if (result == SnackbarResult.ActionPerformed) viewModel.restoreSelected(ids)
-                    } else {
-                        snackbarHostState.showSnackbar(message = deletedPermanentLabel)
-                    }
-                }
-            }
+            viewModel.deleteSelected(trashOn) { reportDelete(it, trashOn) }
         },
     )
 }
@@ -298,10 +296,7 @@ internal fun NoteListContent(
 
                     state.errorMessage != null -> ErrorState(state.errorMessage!!)
 
-                    state.isFilterEmpty -> NoMatches(
-                        query = state.query,
-                        onClear = onClearFilters,
-                    )
+                    state.isFilterEmpty -> NoMatches(onClear = onClearFilters)
 
                     state.notes.isEmpty() -> EmptyState(onCreateNote = onCreateNote)
 
@@ -314,8 +309,8 @@ internal fun NoteListContent(
                             contentPadding = PaddingValues(top = 4.dp, bottom = 88.dp),
                         ) {
                             items(state.notes, key = { it.note.id }) { entry ->
-                                val deleteActionLabel = if (state.trashEnabled) {
-                                    stringResource(R.string.note_list_moved_to_trash)
+                                val deleteActionLabel = if (state.trashEnabled && !state.isSelecting) {
+                                    stringResource(R.string.note_list_delete)
                                 } else {
                                     null
                                 }
@@ -500,6 +495,7 @@ private fun SelectionTopBar(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
+    val focus = LocalFocusManager.current
     val borderColor = if (query.isEmpty()) {
         Color.Transparent
     } else {
@@ -544,7 +540,7 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
         textStyle = MaterialTheme.typography.bodyMedium,
         shape = MaterialTheme.shapes.medium,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(),
+        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
         colors = TextFieldDefaults.colors(
             focusedContainerColor = MaterialTheme.colorScheme.surface,
             unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
@@ -573,12 +569,9 @@ private fun SwipeableNoteRow(
 ) {
     val dismissState = rememberSwipeToDismissBoxState(
         confirmValueChange = { value ->
-            if (value == SwipeToDismissBoxValue.EndToStart) {
-                onDelete()
-                true
-            } else {
-                false
-            }
+            if (value == SwipeToDismissBoxValue.EndToStart) onDelete()
+            // Room removes the row on success. Don't leave a failed or undone row off screen.
+            false
         },
     )
 
@@ -726,7 +719,7 @@ private fun EmptyState(onCreateNote: () -> Unit) {
 }
 
 @Composable
-private fun NoMatches(query: String, onClear: () -> Unit) {
+private fun NoMatches(onClear: () -> Unit) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.padding(horizontal = 40.dp),

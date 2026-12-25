@@ -7,6 +7,18 @@ import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
+private const val FILTERED_NOTES = """
+    FROM notes
+    WHERE deletedAt IS NULL
+      AND (:term = '' OR title LIKE '%' || :term || '%' ESCAPE '\' OR content LIKE '%' || :term || '%' ESCAPE '\')
+      AND (:tagId IS NULL OR EXISTS (
+            SELECT 1 FROM note_tag_refs refs
+            WHERE refs.noteId = notes.id AND refs.tagId = :tagId))
+    ORDER BY updatedAt DESC, id ASC
+"""
+
+data class NoteStamp(val id: String, val updatedAt: Long, val deletedAt: Long?)
+
 @Dao
 interface NoteDao {
 
@@ -15,6 +27,13 @@ interface NoteDao {
 
     @Update
     suspend fun update(note: NoteEntity)
+
+    /** Check liveness and advance the clock atomically, without loading the previous body. */
+    @Query("""
+        UPDATE notes SET title = :title, content = :content, updatedAt = MAX(:now, updatedAt + 1)
+        WHERE id = :id AND deletedAt IS NULL
+    """)
+    suspend fun updateActive(id: String, title: String, content: String, now: Long): Int
 
     @Query("SELECT * FROM notes WHERE id = :id")
     suspend fun findById(id: String): NoteEntity?
@@ -49,12 +68,28 @@ interface NoteDao {
     @Query("UPDATE notes SET deletedAt = NULL, updatedAt = :timestamp WHERE id = :id")
     suspend fun restoreFromTrash(id: String, timestamp: Long)
 
+    @Query("SELECT id, updatedAt, deletedAt FROM notes WHERE id IN (:ids) AND deletedAt IS NULL")
+    suspend fun activeStamps(ids: List<String>): List<NoteStamp>
+
+    // Both expressions see the original updatedAt. Keep each row's clock monotonic on clock rollback.
+    @Query("""
+        UPDATE notes SET deletedAt = MAX(:now, updatedAt + 1), updatedAt = MAX(:now, updatedAt + 1)
+        WHERE id IN (:ids) AND deletedAt IS NULL
+    """)
+    suspend fun trashBatch(ids: List<String>, now: Long)
+
+    @Query("""
+        UPDATE notes SET deletedAt = NULL, updatedAt = MAX(:now, updatedAt + 1)
+        WHERE id IN (:ids) AND deletedAt IS NOT NULL
+    """)
+    suspend fun restoreBatch(ids: List<String>, now: Long): Int
+
     /** Notes sitting in the trash, most recently deleted first (§8). */
     @Query("SELECT * FROM notes WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC")
     fun observeTrash(): Flow<List<NoteEntity>>
 
-    @Query("SELECT * FROM notes WHERE deletedAt IS NOT NULL AND deletedAt <= :cutoff")
-    suspend fun findExpiredTrash(cutoff: Long): List<NoteEntity>
+    @Query("SELECT id, updatedAt, deletedAt FROM notes WHERE deletedAt IS NOT NULL AND deletedAt <= :cutoff")
+    suspend fun findExpiredTrash(cutoff: Long): List<NoteStamp>
 
     @Query("DELETE FROM notes WHERE id = :id")
     suspend fun deleteById(id: String): Int
@@ -70,18 +105,13 @@ interface NoteDao {
      * stable-ID join table, so a note with several tags is never duplicated (§7.3).
      */
     @Transaction
-    @Query(
-        """
-        SELECT * FROM notes
-        WHERE deletedAt IS NULL
-          AND (:term = '' OR title LIKE '%' || :term || '%' ESCAPE '\' OR content LIKE '%' || :term || '%' ESCAPE '\')
-          AND (:tagId IS NULL OR EXISTS (
-                SELECT 1 FROM note_tag_refs refs
-                WHERE refs.noteId = notes.id AND refs.tagId = :tagId))
-        ORDER BY updatedAt DESC
-        """,
-    )
+    @Query("SELECT * " + FILTERED_NOTES)
     fun observeNotesWithTags(term: String, tagId: String?): Flow<List<NoteWithTags>>
+
+    /** Search the full text, but only materialize a bounded Markdown prefix for the list. */
+    @Transaction
+    @Query("SELECT id, title, substr(content, 1, 2048) AS content, createdAt, updatedAt, deletedAt " + FILTERED_NOTES)
+    fun observePreviews(term: String, tagId: String?): Flow<List<NoteWithTags>>
 
     @Query("SELECT COUNT(*) FROM notes WHERE deletedAt IS NULL")
     suspend fun countActive(): Int

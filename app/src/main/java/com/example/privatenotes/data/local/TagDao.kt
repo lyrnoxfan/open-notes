@@ -25,6 +25,14 @@ interface TagDao {
     @Query("SELECT * FROM tags ORDER BY name ASC")
     fun observeAll(): Flow<List<TagEntity>>
 
+    @Query("""
+        SELECT * FROM tags WHERE EXISTS (
+            SELECT 1 FROM note_tag_refs refs JOIN notes ON notes.id = refs.noteId
+            WHERE refs.tagId = tags.id AND notes.deletedAt IS NULL
+        ) ORDER BY name ASC
+    """)
+    fun observeActiveTags(): Flow<List<TagEntity>>
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun attach(crossRef: NoteTagCrossRef)
 

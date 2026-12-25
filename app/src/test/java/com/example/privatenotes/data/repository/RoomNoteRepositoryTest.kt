@@ -5,6 +5,8 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.privatenotes.data.local.AppDatabase
 import com.example.privatenotes.data.local.DeletionMarkerEntity
+import com.example.privatenotes.data.local.NoteTagCrossRef
+import com.example.privatenotes.data.local.TagEntity
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -134,6 +136,49 @@ class RoomNoteRepositoryTest {
         val restored = json.decode(json.encode(snapshot))
         assertEquals(setOf(single, batch, expired), restored.deletionMarkers.map { it.noteId }.toSet())
         assertTrue(restored.deletionMarkers.all { it.schemaVersion == DeletionMarkerEntity.CURRENT_FORMAT_VERSION })
+    }
+
+    @Test
+    fun `previews search the entire body but return only a prefix and active tags`() = runBlocking {
+        val body = "甲".repeat(50_000) + "末尾_%"
+        val id = repository.createNote("长文", body)
+        repository.createNote("不匹配", "末尾ab")
+        val tag = TagEntity("tag", "使用中", 1, 1)
+        val tags = database.tagDao()
+        tags.insert(tag)
+        tags.insert(TagEntity("unused", "未使用", 1, 1))
+        tags.attach(NoteTagCrossRef(id, tag.id))
+        val row = repository.observePreviews("末尾_%", null).first().single()
+        assertEquals(body.take(2048), row.note.content)
+        assertEquals(listOf(tag), row.tags)
+        assertEquals(listOf(tag), repository.observeActiveTags().first())
+        assertEquals(body, repository.observeNotes("末尾_%", tag.id).first().single().note.content)
+        repository.moveToTrash(id)
+        assertTrue(repository.observeActiveTags().first().isEmpty())
+        repository.restoreFromTrash(id)
+        assertEquals(listOf(tag), repository.observeActiveTags().first())
+    }
+
+    @Test
+    fun `batch undo skips older trash and survives bind limits and clock rollback`() = runBlocking {
+        val old = repository.createNote("old", "")
+        repository.moveToTrash(old)
+        val original = repository.findById(old)
+        val first = repository.createNote("first", "")
+        clock += 10
+        val second = repository.createNote("second", "")
+        val latest = clock
+        clock = 1
+        val ids = listOf(old, first) + List(1100) { "gone-$it" } + listOf(first, second)
+        val moved = repository.moveToTrashAll(ids)
+        assertEquals(listOf(first, second), moved)
+        assertEquals(latest + 1, repository.findById(second)!!.deletedAt)
+        assertEquals(2, repository.restoreFromTrashAll(moved))
+        assertEquals(0, repository.restoreFromTrashAll(moved))
+        assertEquals(latest + 2, repository.findById(second)!!.updatedAt)
+        assertEquals(original, repository.findById(old))
+        assertEquals(moved, repository.deletePermanentlyAll(ids))
+        assertEquals(original, repository.findById(old))
     }
 
     @Test

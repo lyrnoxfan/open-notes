@@ -171,7 +171,6 @@ class BackupImporterTest {
         )
         return BackupImporter(
             source = FakeDocumentSource(bytes),
-            archive = archive,
             merger = BackupMerger(target, json),
             localBackupManager = localManager,
         )

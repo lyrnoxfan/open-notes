@@ -5,6 +5,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+enum class NoteOrder { UPDATED, CREATED, OLDEST }
+
 /**
  * Plain app preferences that are neither secrets nor backup configuration.
  *
@@ -13,6 +15,8 @@ import kotlinx.coroutines.flow.asStateFlow
  * a SharedPreferences file.
  */
 interface NoteSettings {
+
+    var listOrder: NoteOrder
 
     /**
      * Whether deleting a note moves it to the 30-day trash (§8). Off means delete is immediate
@@ -28,6 +32,13 @@ class SharedPreferencesNoteSettings(context: Context) : NoteSettings {
 
     private val prefs = context.applicationContext
         .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    override var listOrder: NoteOrder
+        get() {
+            val saved = prefs.getString(KEY_LIST_ORDER, null)
+            return NoteOrder.entries.firstOrNull { it.name == saved } ?: NoteOrder.UPDATED
+        }
+        set(value) { prefs.edit().putString(KEY_LIST_ORDER, value.name).apply() }
 
     private val _trashEnabled = MutableStateFlow(readTrashEnabled())
     override val trashEnabled: StateFlow<Boolean> = _trashEnabled.asStateFlow()
@@ -49,5 +60,6 @@ class SharedPreferencesNoteSettings(context: Context) : NoteSettings {
         const val DEFAULT_TRASH_ENABLED = true
 
         private const val KEY_TRASH_ENABLED = "trash_enabled"
+        private const val KEY_LIST_ORDER = "list_order"
     }
 }

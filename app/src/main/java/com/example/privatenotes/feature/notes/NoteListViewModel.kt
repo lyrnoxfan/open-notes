@@ -5,10 +5,12 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.privatenotes.data.NoteOrder
 import com.example.privatenotes.data.NoteSettings
 import com.example.privatenotes.data.local.NoteWithTags
 import com.example.privatenotes.data.local.TagEntity
 import com.example.privatenotes.data.repository.NoteRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -17,6 +19,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -25,8 +28,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-
-enum class NoteOrder { UPDATED, CREATED, OLDEST }
 
 internal fun List<NoteWithTags>.orderedBy(order: NoteOrder) = when (order) {
     NoteOrder.UPDATED -> this // Already ordered by the DAO.
@@ -69,9 +70,12 @@ class NoteListViewModel(
 ) : ViewModel() {
 
     private val query = MutableStateFlow("")
-    private val order = MutableStateFlow(NoteOrder.UPDATED)
+    private val order = MutableStateFlow(noteSettings.listOrder)
 
-    fun setOrder(value: NoteOrder) { order.value = value }
+    fun setOrder(value: NoteOrder) {
+        order.value = value
+        noteSettings.listOrder = value
+    }
     private val selectedTagId = MutableStateFlow<String?>(null)
     private val selection = MutableStateFlow<Set<String>>(emptySet())
 
@@ -80,52 +84,56 @@ class NoteListViewModel(
      * every row. Waiting for the typing to settle turns one query per keystroke into one query per
      * search; clearing the box is not typing, so it stays immediate.
      */
-    private val results = combine(query, selectedTagId) { term, tagId -> term to tagId }
-        .debounce { (term, _) -> if (term.isEmpty()) 0L else SEARCH_DEBOUNCE_MILLIS }
-        .flatMapLatest { (term, tagId) -> repositoryProvider().observeNotes(term, tagId) }
+    private val searchTerm = query.map { it.trim() }.distinctUntilChanged()
+        .debounce { if (it.isEmpty()) 0L else SEARCH_DEBOUNCE_MILLIS }
+        .distinctUntilChanged()
 
-    private data class ListData(
+    private val results = combine(searchTerm, selectedTagId) { term, tagId -> term to tagId }
+        .flatMapLatest { (term, tagId) ->
+            repositoryProvider().observePreviews(term, tagId).map { rows -> Results(rows, term, tagId) }
+        }
+
+    private data class Results(
         val notes: List<NoteWithTags>,
-        val tags: List<TagEntity>,
         val term: String,
         val tagId: String?,
+        val order: NoteOrder = NoteOrder.UPDATED,
     )
 
     // The catalog must not depend on the search/tag-filtered result. Otherwise searching
     // hides unrelated filters, and deleting the last result traps the UI in a dead tag.
     // Deleted notes keep their joins for undo/restore, but do not contribute list filters.
     private val availableTags = flow {
-        emitAll(repositoryProvider().observeNotes("", null))
-    }.map { notes ->
-        notes.flatMap { it.tags }.distinctBy { it.id }.sortedBy { it.name }
+        emitAll(repositoryProvider().observeActiveTags())
     }.onEach { tags ->
         val selected = selectedTagId.value
         if (selected != null && tags.none { it.id == selected }) selectedTagId.value = null
     }
 
-    private val sortedResults = combine(results, order) { notes, mode ->
-        val sorted = if (mode == NoteOrder.UPDATED) notes else {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { notes.orderedBy(mode) }
+    private val sortedResults = combine(results, order) { result, mode ->
+        if (mode == NoteOrder.UPDATED) result else {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                result.copy(notes = result.notes.orderedBy(mode), order = mode)
+            }
         }
-        sorted to mode
     }
 
     private val listData = combine(sortedResults, availableTags, query, selectedTagId) { result, tags, term, tagId ->
-        ListData(result.first, tags, term, tagId) to result.second
+        // Never offer select-all on the previous query while the new query is settling.
+        val pending = result.term != term.trim() || result.tagId != tagId
+        NoteListUiState(
+            order = result.order,
+            notes = if (pending) emptyList() else result.notes,
+            tags = tags,
+            query = term,
+            selectedTagId = tagId,
+            isLoading = pending,
+        )
     }
 
     val uiState: StateFlow<NoteListUiState> =
-        combine(listData, selection, noteSettings.trashEnabled) { (data, mode), picked, trashOn ->
-            NoteListUiState(
-                order = mode,
-                notes = data.notes,
-                tags = data.tags,
-                query = data.term,
-                selectedTagId = data.tagId,
-                isLoading = false,
-                selection = picked,
-                trashEnabled = trashOn,
-            )
+        combine(listData, selection, noteSettings.trashEnabled) { data, picked, trashOn ->
+            data.copy(selection = picked, trashEnabled = trashOn)
         }
             .catch { throwable ->
                 emit(
@@ -138,7 +146,7 @@ class NoteListViewModel(
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
-                initialValue = NoteListUiState(),
+                initialValue = NoteListUiState(order = order.value, trashEnabled = noteSettings.trashEnabled.value),
             )
 
     fun onQueryChange(value: String) {
@@ -177,48 +185,48 @@ class NoteListViewModel(
         selection.value = emptySet()
     }
 
-    /**
-     * Deletes the picked notes the way the trash switch says: into the trash with an undo, or
-     * straight to permanent removal when it is off.
-     *
-     * [onDone] receives how many were actually removed, so the caller can tell a real delete from
-     * one that failed instead of offering an undo for it.
-     */
-    fun deleteSelected(onDone: (deleted: Int) -> Unit = {}) {
-        val ids = selection.value.toList()
-        if (ids.isEmpty()) return
-        val trashOn = noteSettings.trashEnabled.value
+    private val deleting = mutableSetOf<String>()
+
+    fun deleteSelected(trashOn: Boolean, onDone: (List<String>) -> Unit) {
+        delete(selection.value, trashOn, onDone)
+    }
+
+    fun deleteNote(noteId: String, onDone: (List<String>) -> Unit = {}) {
+        delete(setOf(noteId), trashOn = true, onDone)
+    }
+
+    private fun delete(ids: Set<String>, trashOn: Boolean, onDone: (List<String>) -> Unit) {
+        if (ids.isEmpty() || ids.any { it in deleting }) return
+        // Never turn a swipe or an unconfirmed batch into a permanent delete on a settings race.
+        if (trashOn != noteSettings.trashEnabled.value) return
+        deleting.addAll(ids)
         viewModelScope.launch {
-            // Only ids that still exist can be removed; counting the request instead would report
-            // notes that a concurrent edit already took away.
-            val existing = ids.filter { runCatching { repositoryProvider().findById(it) }.getOrNull() != null }
-            val removed = runCatching {
-                if (trashOn) {
-                    repositoryProvider().moveToTrashAll(existing)
-                } else {
-                    repositoryProvider().deletePermanentlyAll(existing)
-                }
-                existing.size
-            }.getOrDefault(0)
-            clearSelection()
+            val removed = try {
+                val repo = repositoryProvider()
+                if (trashOn) repo.moveToTrashAll(ids.toList()) else repo.deletePermanentlyAll(ids.toList())
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                emptyList()
+            } finally {
+                deleting.removeAll(ids)
+            }
+            if (removed.isNotEmpty()) selection.update { it - ids }
             onDone(removed)
         }
     }
 
-    /** Puts back a batch deleted by mistake; only possible while the trash is on. */
-    fun restoreSelected(ids: List<String>) {
+    fun restoreSelected(ids: List<String>, onDone: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
-            ids.forEach { id -> runCatching { repositoryProvider().restoreFromTrash(id) } }
+            val restored = try {
+                repositoryProvider().restoreFromTrashAll(ids) == ids.size
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                false
+            }
+            onDone(restored)
         }
-    }
-
-    fun deleteNote(noteId: String) {
-        viewModelScope.launch { runCatching { repositoryProvider().moveToTrash(noteId) } }
-    }
-
-    /** Puts back a note the user swiped away by mistake, before the trash cleanup can touch it. */
-    fun undoDelete(noteId: String) {
-        viewModelScope.launch { runCatching { repositoryProvider().restoreFromTrash(noteId) } }
     }
 
     companion object {

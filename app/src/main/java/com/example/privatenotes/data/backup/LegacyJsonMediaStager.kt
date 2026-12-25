@@ -24,6 +24,7 @@ internal class LegacyJsonMediaStager(private val maxArchiveBytes: Long? = null) 
         override fun close() { directory.deleteRecursively() }
     }
 
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     fun stage(input: InputStream, json: BackupJson, parent: File): StagedDocument {
         val dir = File(parent, "legacy-stage-${System.nanoTime()}")
         if (!dir.mkdirs()) throw BackupException(BackupErrorKind.STORAGE, "Could not create temporary import storage")
@@ -40,7 +41,7 @@ internal class LegacyJsonMediaStager(private val maxArchiveBytes: Long? = null) 
                     if (n > 0) { if (count > archiveLimit - n) throw BackupException(BackupErrorKind.CORRUPT_FILE, "Legacy backup exceeds available staging storage"); count += n }
                     return n
                 }
-                override fun read(): Int = add(super.read())
+                override fun read(): Int = super.read().also { if (it != -1) add(1) }
                 override fun read(b: ByteArray, off: Int, len: Int): Int = add(super.read(b, off, len))
             }
             InputStreamReader(bounded, StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)).use { reader ->

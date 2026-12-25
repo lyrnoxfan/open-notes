@@ -89,6 +89,7 @@ data class NoteEditorUiState(
  * save with the higher revision has already written or will write the newer content. Simple
  * debounce alone would not survive a save that is still in flight when the user types again.
  */
+@OptIn(kotlinx.coroutines.FlowPreview::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class NoteEditorViewModel(
     private val repository: NoteRepository,
     private val tagRepository: TagRepository,
@@ -189,8 +190,10 @@ class NoteEditorViewModel(
             _uiState.update { it.copy(media = media) }
             // Notes created before inline media used a separate attachment list. Keep those files
             // visible by migrating their references into the note body once, at its end.
+            if (media.isEmpty() || _uiState.value.mediaBusy) return
             var content = _uiState.value.content
-            for (item in media) if (!_uiState.value.mediaBusy && item.id !in InlineMediaSyntax.ids(content)) {
+            val referenced = editorMediaIds(content).toMutableSet()
+            for (item in media) if (referenced.add(item.id)) {
                 content = InlineMediaSyntax.appendLegacy(content, item.id)
             }
             if (content != _uiState.value.content) mutateBody(content)
@@ -322,21 +325,25 @@ class NoteEditorViewModel(
     }
 
     private fun mutateBody(content: String) {
-        edit(content = content)
+        edit(content = content, mediaChanged = true)
         _uiState.update { it.copy(bodyMutationRevision = it.bodyMutationRevision + 1) }
     }
 
     fun onTitleChange(value: String) { if (!_uiState.value.mediaBusy) edit(title = value) }
 
     fun onContentChange(value: String) {
-        if (_uiState.value.mediaBusy) return
+        val before = _uiState.value
+        if (before.mediaBusy || deleted || deleting || !before.isLoaded || before.loadError != null) return
         if (value == preMediaBodyEcho) return
         preMediaBodyEcho = null
-        val removed = InlineMediaSyntax.ids(_uiState.value.content) - InlineMediaSyntax.ids(value)
+        if (value == before.content) return
+        val previousIds = editorMediaIds(before.content)
+        val nextIds = editorMediaIds(value)
+        val mediaChanged = previousIds != nextIds
+        val removed = if (mediaChanged) previousIds - nextIds else emptySet()
         val mediaRepo = mediaRepository
         val id = noteId
         if (removed.isNotEmpty() && mediaRepo != null && id != null) {
-            val before = _uiState.value
             _uiState.update { it.copy(mediaBusy = true, mediaError = null) }
             // The selection may span text and several media. Freeze input immediately; do not
             // separately autosave a body which points to partially removed database rows.
@@ -358,7 +365,7 @@ class NoteEditorViewModel(
                         mediaError = e.message ?: "媒体编辑未能保存", saveStatus = SaveStatus.Failed(e.message ?: SAVE_ERROR, retryable = false)) }
                 } finally { _uiState.update { it.copy(mediaBusy = false) } }
             }
-        } else edit(content = value)
+        } else edit(content = value, mediaChanged = mediaChanged)
     }
 
     internal fun stepHistory(redo: Boolean): EditorHistory.Result? {
@@ -371,7 +378,12 @@ class NoteEditorViewModel(
         return result
     }
 
-    private fun edit(title: String? = null, content: String? = null, replay: Boolean = false) {
+    private fun edit(
+        title: String? = null,
+        content: String? = null,
+        replay: Boolean = false,
+        mediaChanged: Boolean = false,
+    ) {
         if (deleted || deleting || !_uiState.value.isLoaded || _uiState.value.loadError != null) return
         val current = _uiState.value
         val nextTitle = title ?: current.title
@@ -379,7 +391,7 @@ class NoteEditorViewModel(
         if (nextTitle == current.title && nextContent == current.content) return
         if (!replay) {
             if (title != null) history.record(true, current.title, nextTitle)
-            if (content != null) history.record(false, current.content, nextContent)
+            if (content != null) history.record(false, current.content, nextContent, mediaChanged)
         }
 
         revision += 1
@@ -447,7 +459,11 @@ class NoteEditorViewModel(
             if (deleted || (deleting && !allowDeleting)) return@withLock false
             if (snapshot.revision <= persistedRevision) return@withLock true
             // Opening the editor and leaving without typing must not create an empty note.
-            if (noteId == null && snapshot.title.isBlank() && snapshot.content.isBlank()) return@withLock true
+            if (noteId == null && snapshot.title.isBlank() && snapshot.content.isBlank()) {
+                // Undoing all input before the first write leaves no draft to save.
+                if (snapshot.revision == revision) _uiState.update { it.copy(saveStatus = SaveStatus.Idle) }
+                return@withLock true
+            }
 
             _uiState.update { it.copy(saveStatus = SaveStatus.Saving) }
             try {

@@ -5,13 +5,14 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.privatenotes.security.AppLock
 import com.example.privatenotes.security.AppLockState
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -30,8 +31,10 @@ import org.robolectric.annotation.Config
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
+@OptIn(ExperimentalCoroutinesApi::class)
 class NoteSyncCoordinatorTest {
 
+    private val scheduler = TestCoroutineScheduler()
     private lateinit var statusStore: BackupStatusStore
     private lateinit var scope: CoroutineScope
     private var uploads = 0
@@ -59,7 +62,7 @@ class NoteSyncCoordinatorTest {
     fun setUp() {
         val context: Context = ApplicationProvider.getApplicationContext()
         statusStore = BackupStatusStore(context, cipher = PlainTextTestCipher())
-        scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(scheduler))
         coordinator = NoteSyncCoordinator(
             statusStore = statusStore,
             appLock = lock,
@@ -107,14 +110,47 @@ class NoteSyncCoordinatorTest {
     }
 
     @Test
+    fun firstSaveBeforeCollectorStartsIsNotLost() {
+        configureWebDav()
+        statusStore.setAutoSyncEnabled(true)
+        coordinator.onNotePersisted()
+        scheduler.advanceUntilIdle()
+        assertEquals(1, uploads)
+    }
+
+    @Test
     fun aBurstOfSavesCollapsesToOneUpload() {
         configureWebDav()
         statusStore.setAutoSyncEnabled(true)
-        repeat(5) { coordinator.onNotePersisted() }
-        // The coordinator runs on a real dispatcher, so this waits on wall time, not virtual.
-        val deadline = System.currentTimeMillis() + NoteSyncCoordinator.DEFAULT_DEBOUNCE_MS + 2_000
-        while (uploads == 0 && System.currentTimeMillis() < deadline) Thread.sleep(50)
+        val debounce = NoteSyncCoordinator.DEFAULT_DEBOUNCE_MS
+        repeat(5) {
+            coordinator.onNotePersisted()
+            scheduler.advanceTimeBy(debounce - 1)
+            assertEquals(0, uploads)
+        }
+        scheduler.advanceUntilIdle()
         assertEquals("one upload after the burst settles", 1, uploads)
+    }
+
+    @Test
+    fun enablingSyncDoesNotUploadASaveMadeWhileDisabled() {
+        configureWebDav()
+        scheduler.runCurrent()
+        coordinator.onNotePersisted()
+        statusStore.setAutoSyncEnabled(true)
+        scheduler.advanceUntilIdle()
+        assertEquals(0, uploads)
+    }
+
+    @Test
+    fun lockingDuringDebouncePreventsUpload() {
+        configureWebDav()
+        statusStore.setAutoSyncEnabled(true)
+        coordinator.onNotePersisted()
+        scheduler.runCurrent()
+        lockState.value = AppLockState.Locked
+        scheduler.advanceUntilIdle()
+        assertEquals(0, uploads)
     }
 
     @Test

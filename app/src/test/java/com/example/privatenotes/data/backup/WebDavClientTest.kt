@@ -48,6 +48,12 @@ class WebDavClientTest {
 
     @After
     fun tearDown() {
+        // Close idle TLS connections before waiting for the server's request queues to stop.
+        if (::http.isInitialized) {
+            http.dispatcher.cancelAll()
+            http.connectionPool.evictAll()
+            http.dispatcher.executorService.shutdown()
+        }
         server.shutdown()
     }
 

@@ -1,6 +1,7 @@
 package com.example.privatenotes.feature.notes
 
 import com.example.privatenotes.data.FakeNoteSettings
+import com.example.privatenotes.data.NoteOrder
 import com.example.privatenotes.data.local.NoteEntity
 import com.example.privatenotes.data.local.NoteWithTags
 import com.example.privatenotes.data.local.TagEntity
@@ -26,7 +27,10 @@ class NoteListTagRegressionTest {
     private val raw = FakeNoteRepository()
     private val tags = mapOf("one" to listOf(a), "two" to listOf(b), "shared" to listOf(a))
     private val repository = object : NoteRepository by raw {
-        override fun observeNotes(term: String, tagId: String?) = raw.notes.map { rows ->
+        override fun observeActiveTags() = raw.observeActiveNotes().map { rows ->
+            rows.flatMap { tags[it.id].orEmpty() }.distinctBy { it.id }.sortedBy { it.name }
+        }
+        override fun observePreviews(term: String, tagId: String?) = raw.notes.map { rows ->
             rows.filter { it.deletedAt == null && (it.title.contains(term) || it.content.contains(term)) &&
                 (tagId == null || tags[it.id].orEmpty().any { t -> t.id == tagId }) }
                 .map { NoteWithTags(it, tags[it.id].orEmpty()) }
@@ -74,7 +78,7 @@ class NoteListTagRegressionTest {
         assertNull(vm.uiState.value.selectedTagId)
         assertEquals(listOf("two"), vm.uiState.value.notes.map { it.note.id })
         assertEquals(listOf("b"), vm.uiState.value.tags.map { it.id })
-        vm.undoDelete("one")
+        vm.restoreSelected(listOf("one"))
         advanceTimeBy(1)
         assertEquals(setOf("a", "b"), vm.uiState.value.tags.map { it.id }.toSet())
         assertEquals(listOf(a), tags["one"])
@@ -90,5 +94,53 @@ class NoteListTagRegressionTest {
         advanceTimeBy(1)
         assertEquals(setOf("a", "b"), vm.uiState.value.tags.map { it.id }.toSet())
         collect.cancel()
+    }
+
+    @Test fun pendingSearchCannotSelectOldRowsAndTagChangesDoNotDebounce() = runTest(dispatcher) {
+        seed()
+        val vm = NoteListViewModel({ repository }, FakeNoteSettings())
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect {} }
+        runCurrent()
+        vm.onQueryChange("杭州")
+        runCurrent()
+        vm.selectAll()
+        runCurrent()
+        assertTrue(vm.uiState.value.isLoading)
+        assertFalse(vm.uiState.value.isSelecting)
+        advanceTimeBy(300)
+        assertEquals("one", vm.uiState.value.notes.single().note.id)
+        vm.onTagSelected("b")
+        runCurrent()
+        assertFalse(vm.uiState.value.isLoading)
+        assertTrue(vm.uiState.value.isFilterEmpty)
+    }
+
+    @Test fun deletionFailureKeepsSelectionAndNeverOffersUndo() = runTest(dispatcher) {
+        seed()
+        val vm = NoteListViewModel({ repository }, FakeNoteSettings())
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect {} }
+        raw.failDeletes = true
+        vm.startSelection("one")
+        val results = mutableListOf<List<String>>()
+        vm.deleteSelected(true) { results.add(it) }
+        vm.deleteNote("two") { results.add(it) }
+        runCurrent()
+        assertEquals(listOf(emptyList<String>(), emptyList<String>()), results)
+        assertEquals(setOf("one"), vm.uiState.value.selection)
+        raw.failDeletes = false
+        vm.deleteSelected(true) { results.add(it) }
+        runCurrent()
+        assertEquals(listOf("one"), results.last())
+        assertFalse(vm.uiState.value.isSelecting)
+    }
+
+    @Test fun sortPreferenceSurvivesRecreationWithoutRetainingSearchText() = runTest(dispatcher) {
+        val settings = FakeNoteSettings()
+        val vm = NoteListViewModel({ repository }, settings)
+        vm.setOrder(NoteOrder.OLDEST)
+        vm.onQueryChange("私密")
+        val recreated = NoteListViewModel({ repository }, settings).uiState.value
+        assertEquals(NoteOrder.OLDEST, recreated.order)
+        assertEquals("", recreated.query)
     }
 }

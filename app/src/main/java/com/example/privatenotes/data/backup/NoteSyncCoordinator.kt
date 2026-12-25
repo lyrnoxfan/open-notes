@@ -27,6 +27,7 @@ import kotlinx.coroutines.sync.Mutex
  *    nearly identical files;
  *  - the write that triggered this was a real save.
  */
+@OptIn(FlowPreview::class)
 class NoteSyncCoordinator(
     private val statusStore: BackupStatusStore,
     private val appLock: AppLock,
@@ -35,9 +36,10 @@ class NoteSyncCoordinator(
     private val debounceMillis: Long = DEFAULT_DEBOUNCE_MS,
 ) {
 
-    /** Latest-signal-wins: a burst of saves collapses to one upload of the final state. */
+    // The first save creates this coordinator lazily, before the collector may have started.
+    // Only replay (not extra buffer capacity) retains a signal without a subscriber.
     private val signals = MutableSharedFlow<Unit>(
-        extraBufferCapacity = 1,
+        replay = 1,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
 
@@ -46,14 +48,19 @@ class NoteSyncCoordinator(
     init {
         scope.launch {
             signals.debounce(debounceMillis).collect {
-                runCatching { syncNow() }
+                syncNow()
             }
         }
     }
 
     /** Called after a note reached the database. Cheap and non-blocking. */
     fun onNotePersisted() {
-        signals.tryEmit(Unit)
+        if (canSync()) signals.tryEmit(Unit)
+    }
+
+    private fun canSync(): Boolean {
+        val status = statusStore.status.value
+        return status.autoSyncEnabled && status.webDavConfigured && appLock.state.value == AppLockState.Unlocked
     }
 
     /**
@@ -63,11 +70,8 @@ class NoteSyncCoordinator(
      * running) and true when an upload was attempted without throwing. Failures are recorded in
      * [BackupStatusStore] by the manager, where the settings page already shows them.
      */
-    @OptIn(FlowPreview::class)
     suspend fun syncNow(): Boolean {
-        val status = statusStore.status.value
-        if (!status.autoSyncEnabled || !status.webDavConfigured) return false
-        if (appLock.state.value != AppLockState.Unlocked) return false
+        if (!canSync()) return false
         if (!uploadMutex.tryLock()) return false
         return try {
             upload()

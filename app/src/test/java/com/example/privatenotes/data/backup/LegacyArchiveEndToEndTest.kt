@@ -96,6 +96,27 @@ class LegacyArchiveEndToEndTest {
         assertEquals(0, targetDb.mediaDao().all().size)
     }
 
+    @Test fun `streaming restore consumes the same single-use document as header detection`() = runBlocking {
+        val file = File(cache, "stream.pnm")
+        val note = NoteEntity("note", "标题", "正文", 1, 2)
+        sourceDb.noteDao().insert(note)
+        file.outputStream().use { StreamingMediaArchive(sourceDb).write(it, charArrayOf(), "test", 1000) }
+        val source = FileSource(file)
+        importer(source, archive(sourceDb)).import(source.uri, null)
+        assertEquals(note, targetDb.noteDao().findById(note.id))
+    }
+
+    @Test fun `truncated encrypted header leaves no staging files`() = runBlocking {
+        val file = File(cache, "truncated.pnb").apply { writeText("PNBKP001") }
+        val source = FileSource(file)
+        val failure = runCatching {
+            importer(source, archive(sourceDb)).import(source.uri, "correct-password".toCharArray())
+        }.exceptionOrNull()
+        assertTrue(failure is BackupException)
+        assertEquals(listOf(file), cache.listFiles().orEmpty().toList())
+        assertEquals(0, targetDb.noteDao().countActive())
+    }
+
     @Test fun `interrupted legacy JSON read leaves target unchanged and removes staging`() = runBlocking {
         seedOneLargeMedia(sourceDb, 9L * MIB)
         val archive = archive(sourceDb)
@@ -121,7 +142,7 @@ class LegacyArchiveEndToEndTest {
 
     private fun importer(source: FileSource, archive: BackupArchiveService): BackupImporter {
         val local = LocalBackupManager(archive, FakeBackupDirectory(configured = false), BackupStatusStore(context, FakeSecretCipher()), TimeSource { 1_700_000_000_000L })
-        return BackupImporter(source, archive, BackupMerger(targetDb, json), local, stagingDirectory = cache)
+        return BackupImporter(source, BackupMerger(targetDb, json), local, { StreamingMediaArchive(targetDb) }, cache)
     }
 
     private suspend fun seedOverLegacyCaps(db: AppDatabase) {
@@ -171,6 +192,7 @@ class LegacyArchiveEndToEndTest {
     }
 
     private class FileSource(private val file: File, private val failAfterBytes: Int? = null) : BackupDocumentSource {
+        private var opened = false
         val uri: Uri = Uri.fromFile(file)
         override suspend fun inspect(uri: Uri): BackupDocumentInfo {
             val head = FileInputStream(file).use { it.readNBytes(8) }
@@ -178,6 +200,8 @@ class LegacyArchiveEndToEndTest {
             return BackupDocumentInfo(file.name, file.length(), kind)
         }
         override suspend fun open(uri: Uri): InputStream {
+            check(!opened) { "A single import must not reopen the SAF document" }
+            opened = true
             val input = FileInputStream(file)
             val limit = failAfterBytes ?: return input
             return object : FilterInputStream(input) {

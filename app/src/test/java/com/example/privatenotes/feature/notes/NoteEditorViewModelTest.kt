@@ -199,6 +199,35 @@ class NoteEditorViewModelTest {
     }
 
     @Test
+    fun `undo to blank settles idle and redo still saves the draft`() = runTest(mainDispatcher) {
+        val repository = FakeNoteRepository()
+        val viewModel = viewModel(repository)
+        viewModel.onContentChange("draft")
+        viewModel.stepHistory(false)
+        advanceTimeBy(1_100)
+        runCurrent()
+        assertEquals(SaveStatus.Idle, viewModel.uiState.value.saveStatus)
+        assertTrue(repository.notes.value.isEmpty())
+        viewModel.onContentChange("") // Unchanged buffer echo must not break redo.
+        assertEquals("draft", viewModel.stepHistory(true)?.text)
+        viewModel.flush()
+        assertEquals(listOf("draft"), repository.writeLog)
+    }
+
+    @Test
+    fun `text around media can be undone but removing its last reference clears history`() = runTest(mainDispatcher) {
+        val viewModel = viewModel(FakeNoteRepository())
+        val ref = InlineMediaSyntax.reference("file_1")
+        viewModel.onContentChange(ref)
+        assertTrue(!viewModel.uiState.value.canUndo)
+        viewModel.onContentChange("text$ref")
+        assertEquals(ref, viewModel.stepHistory(false)?.text)
+        assertTrue(viewModel.uiState.value.canRedo)
+        viewModel.onContentChange("")
+        assertTrue(!viewModel.uiState.value.canUndo && !viewModel.uiState.value.canRedo)
+    }
+
+    @Test
     fun `typing is saved once after the debounce window`() = runTest(mainDispatcher) {
         val repository = FakeNoteRepository()
         val viewModel = viewModel(repository)

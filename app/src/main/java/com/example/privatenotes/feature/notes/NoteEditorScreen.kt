@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldDecorator
 import androidx.compose.ui.text.TextRange
@@ -64,6 +63,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -203,7 +203,12 @@ internal fun EditorContent(
     // One editing buffer owns text, selection and IME composition, independent of Room's
     // asynchronous String snapshots. The state-based field exposes its real scroll state and
     // does not issue the legacy field's stale selection-at-focus bring-into-view request.
-    val bodyState = rememberTextFieldState(state.content, TextRange.Zero)
+    // The ViewModel owns the draft. Saving a second copy of a long document and the
+    // field's undo stack in the Activity Bundle can exceed the Binder transaction limit.
+    val bodyState = rememberSaveable(saver = Saver<TextFieldState, IntArray>(
+        save = { intArrayOf(it.selection.start, it.selection.end) },
+        restore = { TextFieldState(state.content, TextRange(it[0], it[1])) },
+    )) { TextFieldState(state.content, TextRange.Zero) }
     fun stepHistory(redo: Boolean) {
         // Drain input before changing direction, even if snapshotFlow hasn't resumed yet.
         onContentChange(bodyState.text.toString())
@@ -221,8 +226,11 @@ internal fun EditorContent(
     // selection/composition; edits flow out of TextFieldState, not back into it on each save.
     var bodyLoaded by remember { mutableStateOf(state.isLoaded) }
     // Keep the same native input connection after deleting the last embedded object.
-    var richBody by remember { mutableStateOf(InlineMediaSyntax.ids(state.content).isNotEmpty()) }
-    if (InlineMediaSyntax.ids(bodyState.text.toString()).isNotEmpty()) richBody = true
+    var richBody by remember { mutableStateOf(false) }
+    if (!richBody) {
+        val text = bodyState.text.toString()
+        if (remember(text) { editorMediaIds(text).isNotEmpty() }) richBody = true
+    }
     LaunchedEffect(state.isLoaded) {
         if (state.isLoaded && !bodyLoaded) {
             bodyState.edit {
