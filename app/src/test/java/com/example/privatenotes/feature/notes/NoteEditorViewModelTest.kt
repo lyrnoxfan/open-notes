@@ -434,8 +434,11 @@ class NoteEditorViewModelTest {
         viewModel.addTag("work")
         viewModel.addTag("WORK")
 
-        // "工作" and "work" survive; the padded duplicate and the case variant do not.
-        assertEquals(listOf("工作", "work"), viewModel.uiState.value.tags.map { it.name })
+        viewModel.addTag("Work   Life")
+        viewModel.addTag("Work Life")
+        viewModel.addTag("字".repeat(41))
+
+        assertEquals(listOf("工作", "work", "Work Life"), viewModel.uiState.value.tags.map { it.name })
     }
 
     @Test

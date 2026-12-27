@@ -5,7 +5,13 @@ import sys
 import zlib
 from pathlib import Path
 
-NAMES = ('list-light', 'list-dark', 'editor-light', 'editor-dark', 'list-large-narrow', 'editor-large-narrow', 'settings-light', 'settings-dark', 'trash-light', 'trash-dark')
+NAMES = (
+    'list-light', 'list-dark', 'list-large-narrow',
+    'editor-light', 'editor-dark', 'editor-large-narrow',
+    'settings-light', 'settings-dark', 'settings-large-narrow',
+    'tags-light', 'tags-dark', 'tags-large-narrow',
+    'lock-light', 'lock-dark', 'trash-light', 'trash-dark',
+)
 
 def validate(path):
     data = path.read_bytes()
@@ -61,5 +67,8 @@ def validate(path):
     print(f'{path.name}: decoded {width}x{height}')
 
 if __name__ == '__main__':
+    if sys.argv[1:] == ['--list']:
+        print(*NAMES)
+        sys.exit(0)
     for name in NAMES:
         validate(Path(sys.argv[1]) / (name + '.png'))

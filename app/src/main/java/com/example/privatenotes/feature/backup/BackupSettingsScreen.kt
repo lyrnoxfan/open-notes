@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PermMedia
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.History
@@ -73,6 +74,7 @@ import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.work.WorkInfo
 import com.example.privatenotes.R
+import com.example.privatenotes.data.ThemeMode
 import com.example.privatenotes.data.backup.BackupErrorKind
 import com.example.privatenotes.data.backup.BackupFailure
 import com.example.privatenotes.data.backup.BackupFileKind
@@ -108,6 +110,7 @@ internal class SettingsActions(
     val onDismissImportReport: () -> Unit = {},
     val onAutoSyncChange: (Boolean) -> Unit = {},
     val onLocalRetentionChange: (Int) -> Unit = {},
+    val onThemeChange: (ThemeMode) -> Unit = {},
     val onTrashEnabledChange: (Boolean) -> Unit = {},
     val onListRemote: () -> Unit = {},
     val onDismissRemote: () -> Unit = {},
@@ -118,7 +121,7 @@ internal class SettingsActions(
 /**
  * Settings (§4.3, §9.6).
  *
- * Six sections in a fixed order - app lock, local backup, WebDAV, import, backup status, about.
+ * Appearance and privacy controls precede backup configuration and status.
  * Related settings share inset rounded groups, separated by whitespace and a quiet hairline.
  * Individual fields are not wrapped in redundant nested cards.
  *
@@ -137,6 +140,7 @@ fun BackupSettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -198,6 +202,7 @@ fun BackupSettingsScreen(
         onOpenTags = onOpenTags,
         onAutoSyncChange = viewModel::setAutoSyncEnabled,
         onLocalRetentionChange = viewModel::setLocalRetention,
+        onThemeChange = viewModel::setThemeMode,
         onTrashEnabledChange = viewModel::setTrashEnabled,
         onListRemote = viewModel::listRemoteBackups,
         onDismissRemote = viewModel::dismissRemoteFiles,
@@ -208,6 +213,7 @@ fun BackupSettingsScreen(
     SettingsContent(
         state = state,
         actions = actions,
+        themeMode = themeMode,
         snackbarHostState = snackbarHostState,
         lockRow = { AppLockSection(lock = appLock, authenticator = authenticator) },
         streamingRow = { StreamingBackupSection(viewModel, appLock, state.busy) },
@@ -222,6 +228,7 @@ fun BackupSettingsScreen(
 internal fun SettingsContent(
     state: BackupSettingsUiState,
     actions: SettingsActions,
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
     snackbarHostState: SnackbarHostState,
     lockRow: @Composable () -> Unit,
     streamingRow: @Composable () -> Unit = {},
@@ -273,6 +280,12 @@ internal fun SettingsContent(
                             color = MaterialTheme.colorScheme.primary,
                             trackColor = MaterialTheme.colorScheme.surfaceVariant,
                         )
+                    }
+                }
+
+                item {
+                    SettingsSection(title = stringResource(R.string.appearance_title), icon = Icons.Outlined.Palette) {
+                        ThemePicker(themeMode, actions.onThemeChange)
                     }
                 }
 

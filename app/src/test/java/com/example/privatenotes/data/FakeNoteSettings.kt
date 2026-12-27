@@ -7,6 +7,9 @@ import kotlinx.coroutines.flow.asStateFlow
 /** In-memory [NoteSettings] for tests. */
 class FakeNoteSettings(trashEnabled: Boolean = true) : NoteSettings {
 
+    override val themeMode = MutableStateFlow(ThemeMode.SYSTEM)
+    override fun setThemeMode(mode: ThemeMode) { themeMode.value = mode }
+
     override var listOrder = NoteOrder.UPDATED
 
     private val _trashEnabled = MutableStateFlow(trashEnabled)

@@ -1,18 +1,24 @@
 package com.example.privatenotes
 
+import android.graphics.Color
 import android.os.Bundle
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.privatenotes.security.AppLockState
 import com.example.privatenotes.security.SecureWindow
-import kotlinx.coroutines.launch
 import com.example.privatenotes.ui.AppRoot
 import com.example.privatenotes.ui.theme.PrivateNotesTheme
+import kotlinx.coroutines.launch
 
 /**
  * FragmentActivity rather than ComponentActivity: `BiometricPrompt` is constructed against a
@@ -33,7 +39,16 @@ class MainActivity : FragmentActivity() {
         container = (application as PrivateNotesApp).container
 
         setContent {
-            PrivateNotesTheme {
+            val theme by container.noteSettings.themeMode.collectAsStateWithLifecycle()
+            val dark = theme.isDark(isSystemInDarkTheme())
+            LaunchedEffect(dark) {
+                // System bar icons must follow the chosen palette even when it overrides Android.
+                enableEdgeToEdge(
+                    statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
+                    navigationBarStyle = SystemBarStyle.auto(0xE6FFFFFF.toInt(), 0x80141C19.toInt()) { dark },
+                )
+            }
+            PrivateNotesTheme(darkTheme = dark) {
                 // With adjustResize the keyboard arrives as an animated inset instead of the
                 // system panning the whole window - panning is what exposed the bottom of the
                 // document whenever the IME opened. Consuming the inset here keeps the focused

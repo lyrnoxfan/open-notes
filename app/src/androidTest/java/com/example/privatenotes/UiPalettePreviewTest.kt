@@ -18,6 +18,13 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import com.example.privatenotes.feature.notes.NoteListTags
 import androidx.test.platform.app.InstrumentationRegistry
+import com.example.privatenotes.data.ThemeMode
+import com.example.privatenotes.data.local.TagUsage
+import com.example.privatenotes.feature.lock.LockContent
+import com.example.privatenotes.feature.tags.TagManagementContent
+import com.example.privatenotes.feature.tags.TagManagementUiState
+import com.example.privatenotes.security.CredentialMode
+import com.example.privatenotes.security.LockAvailability
 import com.example.privatenotes.data.local.TagEntity
 import com.example.privatenotes.feature.notes.MediaAttachments
 import com.example.privatenotes.data.local.NoteEntity
@@ -45,6 +52,12 @@ import org.junit.Test
 class UiPalettePreviewTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun tagsLight() = renderTags(false)
+    @Test fun tagsDark() = renderTags(true)
+    @Test fun tagsLargeNarrow() = renderTags(false, true)
+    @Test fun lockLight() = renderLock(false)
+    @Test fun lockDark() = renderLock(true)
+    @Test fun settingsLargeNarrow() = renderSettings(false, true)
     @Test fun listLight() = renderList(false)
     @Test fun listDark() = renderList(true)
     @Test fun editorLight() = renderEditor(false)
@@ -113,10 +126,39 @@ class UiPalettePreviewTest {
         save("editor", dark, largeNarrow)
     }
 
-    private fun renderSettings(dark: Boolean) {
+    private fun renderTags(dark: Boolean, narrow: Boolean = false) {
+        val tags = listOf("工作" to 14, "旅行" to 0, "日常" to 17, "灵感" to 9, "读书" to 26,
+            "摄影" to 3, "未整理的随笔和摘录" to 8).map { (name, count) -> TagUsage(name, name, count) }
+        compose.setContent {
+            PreviewHost(dark, narrow) {
+                TagManagementContent(
+                    state = TagManagementUiState(tags = tags, isLoading = false),
+                    onBack = {}, onRename = { _, _, _ -> }, onDelete = {},
+                    snackbarHostState = SnackbarHostState(),
+                )
+            }
+        }
+        save("tags", dark, narrow)
+    }
+
+    private fun renderLock(dark: Boolean) {
         compose.setContent {
             PreviewHost(dark, false) {
+                LockContent(
+                    available = LockAvailability.Ready(CredentialMode.BIOMETRIC),
+                    authenticating = false, statusText = null,
+                    onAuthenticate = {}, onCredential = {}, onSecuritySettings = {},
+                )
+            }
+        }
+        save("lock", dark, false)
+    }
+
+    private fun renderSettings(dark: Boolean, narrow: Boolean = false) {
+        compose.setContent {
+            PreviewHost(dark, narrow) {
                 SettingsContent(
+                    themeMode = if (dark) ThemeMode.DARK else ThemeMode.SYSTEM,
                     state = BackupSettingsUiState(), actions = SettingsActions(),
                     snackbarHostState = SnackbarHostState(),
                     // Preview has no credentials or real authentication state.
@@ -124,7 +166,7 @@ class UiPalettePreviewTest {
                 )
             }
         }
-        save("settings", dark, false)
+        save("settings", dark, narrow)
     }
 
     private fun renderTrash(dark: Boolean) {

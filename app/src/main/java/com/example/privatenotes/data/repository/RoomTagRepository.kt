@@ -16,6 +16,8 @@ class RoomTagRepository(
     private val tagDao = database.tagDao()
     private val noteDao = database.noteDao()
 
+    override fun observeUsage() = tagDao.observeUsage()
+
     override fun observeAll(): Flow<List<TagEntity>> = tagDao.observeAll()
 
     override suspend fun findByName(name: String): TagEntity? = tagDao.findByName(name.trim())
@@ -80,7 +82,7 @@ class RoomTagRepository(
     }
 
     private fun normalize(raw: String): String? {
-        val clean = raw.trim().replace(Regex("\\s+"), " ")
+        val clean = TagRepository.cleanName(raw)
         if (clean.isEmpty()) return null
         return clean.take(TagRepository.MAX_NAME_LENGTH)
     }

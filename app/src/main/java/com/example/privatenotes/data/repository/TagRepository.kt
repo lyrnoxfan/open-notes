@@ -1,10 +1,13 @@
 package com.example.privatenotes.data.repository
 
 import com.example.privatenotes.data.local.TagEntity
+import com.example.privatenotes.data.local.TagUsage
 import kotlinx.coroutines.flow.Flow
 
 /** Tag creation, renaming, removal and note assignment (§5.2). */
 interface TagRepository {
+
+    fun observeUsage(): Flow<List<TagUsage>>
 
     fun observeAll(): Flow<List<TagEntity>>
 
@@ -38,5 +41,8 @@ interface TagRepository {
 
     companion object {
         const val MAX_NAME_LENGTH = 40
+        private val spaces = Regex("""\s+""")
+
+        fun cleanName(raw: String): String = raw.trim().replace(spaces, " ")
     }
 }

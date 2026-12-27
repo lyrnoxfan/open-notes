@@ -547,6 +547,7 @@ internal fun SearchField(
     query: String,
     onQueryChange: (String) -> Unit,
     testTag: String = NoteListTags.SEARCH,
+    hint: String? = null,
 ) {
     val focus = LocalFocusManager.current
     var focused by remember { mutableStateOf(false) }
@@ -567,7 +568,7 @@ internal fun SearchField(
             .testTag(testTag),
         placeholder = {
             Text(
-                text = stringResource(
+                text = hint ?: stringResource(
                     if (LocalDensity.current.fontScale > 1.5f) R.string.note_search_short
                     else R.string.note_list_search_hint,
                 ),

@@ -1,7 +1,9 @@
 package com.example.privatenotes.data.repository
 
 import com.example.privatenotes.data.local.TagEntity
+import com.example.privatenotes.data.local.TagUsage
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 
@@ -15,6 +17,10 @@ class FakeTagRepository : TagRepository {
     var failWrites: Boolean = false
 
     private var counter = 0
+
+    override fun observeUsage() = combine(tags, attachments) { rows, refs ->
+        rows.map { tag -> TagUsage(tag.id, tag.name, refs.count { it.tagId == tag.id }) }
+    }
 
     override fun observeAll(): Flow<List<TagEntity>> = tags
 

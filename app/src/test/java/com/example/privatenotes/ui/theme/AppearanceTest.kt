@@ -1,0 +1,76 @@
+package com.example.privatenotes.ui.theme
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import com.example.privatenotes.data.SharedPreferencesNoteSettings
+import com.example.privatenotes.data.ThemeMode
+import com.example.privatenotes.feature.backup.ThemePicker
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class AppearanceTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun followsSystemUnlessOverridden() {
+        for (systemDark in listOf(false, true)) {
+            assertEquals(systemDark, ThemeMode.SYSTEM.isDark(systemDark))
+            assertTrue(ThemeMode.DARK.isDark(systemDark))
+            assertFalse(ThemeMode.LIGHT.isDark(systemDark))
+        }
+    }
+
+    @Test
+    fun themeSurvivesReopeningSettingsAndUnknownValuesFollowSystem() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val preferences = context.getSharedPreferences(SharedPreferencesNoteSettings.PREFS_NAME, 0)
+        preferences.edit().putString("theme", "unknown").commit()
+        val settings = SharedPreferencesNoteSettings(context)
+        assertEquals(ThemeMode.SYSTEM, settings.themeMode.value)
+        settings.setThemeMode(ThemeMode.DARK)
+        assertEquals(ThemeMode.DARK, settings.themeMode.value)
+        assertEquals(ThemeMode.DARK, SharedPreferencesNoteSettings(context).themeMode.value)
+        settings.setThemeMode(ThemeMode.SYSTEM)
+    }
+
+    @Test
+    fun pickerUpdatesSelectionWithoutLeavingSettings() {
+        compose.setContent {
+            var mode by remember { mutableStateOf(ThemeMode.SYSTEM) }
+            PrivateNotesTheme(darkTheme = mode.isDark(false)) {
+                ThemePicker(mode) { mode = it }
+            }
+        }
+        compose.onNodeWithText("跟随系统").assertIsSelected()
+        compose.onNodeWithText("深色").performClick().assertIsSelected()
+        compose.onNodeWithText("浅色").performClick().assertIsSelected()
+    }
+
+    @Test
+    fun allTagLabelsHaveReadableContrast() {
+        for ((surface, ink) in lightTags + darkTags) {
+            val a = surface.luminance()
+            val b = ink.luminance()
+            assertTrue((maxOf(a, b) + .05f) / (minOf(a, b) + .05f) >= 4.5f)
+        }
+    }
+}

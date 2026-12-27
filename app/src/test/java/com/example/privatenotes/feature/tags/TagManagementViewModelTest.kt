@@ -101,6 +101,19 @@ class TagManagementViewModelTest {
     }
 
     @Test
+    fun countTracksLinksWithoutRenamingTheTag() = runBlocking {
+        val work = tags.ensureTag("工作")!!
+        val note = notes.createNote("计划", "")
+        val model = TagManagementViewModel { tags }
+        observe(model)
+        awaitState(model) { it.tags.singleOrNull()?.noteCount == 0 }
+        tags.attachTag(note, work)
+        awaitState(model) { it.tags.singleOrNull()?.noteCount == 1 }
+        tags.detachTag(note, work)
+        awaitState(model) { it.tags.singleOrNull()?.noteCount == 0 }
+    }
+
+    @Test
     fun countsNotesPerTag() = runBlocking {
         val work = tags.ensureTag("工作")!!
         repeat(3) { index ->

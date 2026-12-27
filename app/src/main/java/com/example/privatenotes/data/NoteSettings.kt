@@ -5,6 +5,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+enum class ThemeMode {
+    SYSTEM, LIGHT, DARK;
+
+    fun isDark(systemDark: Boolean): Boolean = when (this) {
+        SYSTEM -> systemDark
+        LIGHT -> false
+        DARK -> true
+    }
+}
+
 enum class NoteOrder { UPDATED, CREATED, OLDEST }
 
 /**
@@ -15,6 +25,9 @@ enum class NoteOrder { UPDATED, CREATED, OLDEST }
  * a SharedPreferences file.
  */
 interface NoteSettings {
+
+    val themeMode: StateFlow<ThemeMode>
+    fun setThemeMode(mode: ThemeMode)
 
     var listOrder: NoteOrder
 
@@ -32,6 +45,18 @@ class SharedPreferencesNoteSettings(context: Context) : NoteSettings {
 
     private val prefs = context.applicationContext
         .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private val _themeMode = MutableStateFlow(
+        prefs.getString(KEY_THEME, null).let { saved ->
+            ThemeMode.entries.firstOrNull { it.name == saved } ?: ThemeMode.SYSTEM
+        },
+    )
+    override val themeMode = _themeMode.asStateFlow()
+
+    override fun setThemeMode(mode: ThemeMode) {
+        prefs.edit().putString(KEY_THEME, mode.name).apply()
+        _themeMode.value = mode
+    }
 
     override var listOrder: NoteOrder
         get() {
@@ -60,6 +85,7 @@ class SharedPreferencesNoteSettings(context: Context) : NoteSettings {
         const val DEFAULT_TRASH_ENABLED = true
 
         private const val KEY_TRASH_ENABLED = "trash_enabled"
+        private const val KEY_THEME = "theme"
         private const val KEY_LIST_ORDER = "list_order"
     }
 }

@@ -6,25 +6,18 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.privatenotes.data.local.TagEntity
+import com.example.privatenotes.data.local.TagUsage
 import com.example.privatenotes.data.repository.TagRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-
-/** One row of the tag manager: the tag and how many notes currently carry it. */
-data class TagUsage(
-    val id: String,
-    val name: String,
-    val noteCount: Int,
-)
 
 data class TagManagementUiState(
     val tags: List<TagUsage> = emptyList(),
@@ -36,13 +29,6 @@ data class TagManagementUiState(
     val problem: String? = null,
 )
 
-/**
- * Tag management (§5.2, and the gap listed in the README's known limitations).
- *
- * Renaming and deleting already work in `TagRepository`; this is the missing screen. The
- * repository's behaviour is untouched: a rename onto an existing name still merges the two tags,
- * and deleting a tag still removes only the links, never the notes.
- */
 class TagManagementViewModel(
     private val tagRepositoryProvider: () -> TagRepository,
 ) : ViewModel() {
@@ -50,14 +36,7 @@ class TagManagementViewModel(
     private val mergedInto = MutableStateFlow<String?>(null)
     private val problem = MutableStateFlow<String?>(null)
 
-    private val tags = flow { emitAll(tagRepositoryProvider().observeAll()) }
-
-    private val usages = tags.map { list ->
-        list.map { tag ->
-            val count = runCatching { tagRepositoryProvider().usageCount(tag.id) }.getOrDefault(0)
-            TagUsage(id = tag.id, name = tag.name, noteCount = count)
-        }
-    }
+    private val usages = flow { emitAll(tagRepositoryProvider().observeUsage()) }
 
     val uiState: StateFlow<TagManagementUiState> =
         combine(usages, mergedInto, problem) { rows, merged, issue ->
@@ -68,11 +47,11 @@ class TagManagementViewModel(
                 problem = issue,
             )
         }
-            .catch { throwable ->
+            .catch {
                 emit(
                     TagManagementUiState(
                         isLoading = false,
-                        errorMessage = throwable.message ?: throwable::class.java.simpleName,
+                        errorMessage = "无法读取标签，请稍后重试",
                     ),
                 )
             }
@@ -87,7 +66,7 @@ class TagManagementViewModel(
      * sentence on screen rather than a silent success.
      */
     fun rename(tagId: String, newName: String, existingNames: Set<String>) {
-        val clean = newName.trim()
+        val clean = TagRepository.cleanName(newName)
         if (clean.isEmpty()) {
             problem.value = "标签名不能为空"
             return
@@ -114,7 +93,7 @@ class TagManagementViewModel(
     fun delete(tagId: String) {
         viewModelScope.launch {
             runCatching { tagRepositoryProvider().deleteTag(tagId) }
-                .onFailure { problem.value = "删除失败：${it.message ?: "未知原因"}" }
+                .onFailure { problem.value = "删除失败，请稍后重试" }
         }
     }
 

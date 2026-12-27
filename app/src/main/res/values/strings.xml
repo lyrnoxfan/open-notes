@@ -1,5 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="appearance_title">外观</string>
+    <string name="appearance_system">跟随系统</string>
+    <string name="appearance_light">浅色</string>
+    <string name="appearance_dark">深色</string>
+    <string name="tag_search_hint">搜索标签</string>
+    <string name="tag_unassigned">未使用</string>
+    <string name="tag_frequent">按使用次数</string>
+    <string name="tag_alphabetical">按名称</string>
+    <string name="tag_none_unused">所有标签都在使用中</string>
+    <string name="tag_none_match">没有匹配的标签</string>
+    <string name="tag_usage_hint">计数包含回收站里的笔记</string>
     <string name="app_name">私密笔记</string>
     <string name="note_untitled">无标题</string>
 
@@ -148,6 +159,7 @@
     <string name="settings_section_tags">标签管理</string>
     <string name="settings_tags_summary">%1$d 个标签</string>
     <string name="settings_tags_hint">改名、删除，以及每个标签被多少篇笔记使用。</string>
+    <string name="tag_count_short">%1$d 篇</string>
     <string name="tag_note_count">%1$d 篇笔记</string>
     <string name="tag_empty">还没有标签。在笔记里添加标签后会出现在这里。</string>
     <string name="tag_rename_title">标签改名</string>

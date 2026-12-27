@@ -79,6 +79,25 @@ class RoomTagRepositoryTest {
     }
 
     @Test
+    fun `usage includes unused tags and keeps links until permanent deletion`() = runBlocking {
+        val note = notes.createNote("t", "c")
+        val used = tags.ensureTag("工作")!!
+        val empty = tags.ensureTag("旅行")!!
+        tags.attachTag(note, used)
+        notes.moveToTrash(note)
+        assertEquals(
+            mapOf(used to 1, empty to 0),
+            tags.observeUsage().first().associate { it.id to it.noteCount },
+        )
+
+        notes.permanentlyDelete(note)
+        assertEquals(
+            mapOf(used to 0, empty to 0),
+            tags.observeUsage().first().associate { it.id to it.noteCount },
+        )
+    }
+
+    @Test
     fun `attaching the same tag twice keeps one link`() = runBlocking {
         val noteId = notes.createNote("t", "c")
         val tagId = tags.ensureTag("重复")!!

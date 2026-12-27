@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.privatenotes.R
+import com.example.privatenotes.ui.theme.tagColors
 
 /** The time and selection controls keep their own space even with 40-character tags. */
 @Composable
@@ -36,14 +37,15 @@ fun TagLabelRow(tags: List<String>, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         tags.take(count).forEach { tag ->
+            val colors = tagColors(tag)
             Text(
                 text = "#$tag",
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                color = colors.ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false)
-                    .background(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.shapes.extraSmall)
+                    .background(colors.surface, MaterialTheme.shapes.extraSmall)
                     .padding(horizontal = 8.dp, vertical = 3.dp),
             )
         }

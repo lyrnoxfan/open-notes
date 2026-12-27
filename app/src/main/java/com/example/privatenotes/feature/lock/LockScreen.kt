@@ -8,18 +8,22 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Lock
-import com.example.privatenotes.ui.components.NoteButton as Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -49,6 +53,8 @@ import com.example.privatenotes.security.AuthPrompt
 import com.example.privatenotes.security.AuthResult
 import com.example.privatenotes.security.CredentialMode
 import com.example.privatenotes.security.LockAvailability
+import com.example.privatenotes.ui.components.NoteButton as Button
+import com.example.privatenotes.ui.components.NotebookMark
 
 /**
  * What the user is told while locked (§6.2).
@@ -179,6 +185,27 @@ fun LockScreen(
         is LockStatus.Failed -> stringResource(current.messageRes) to true
     }
 
+    LockContent(
+        available = available,
+        authenticating = authenticating,
+        statusText = statusText,
+        onAuthenticate = ::startAuthentication,
+        onCredential = ::startDeviceCredential,
+        onSecuritySettings = { context.openSecuritySettings() },
+        modifier = modifier,
+    )
+}
+
+@Composable
+internal fun LockContent(
+    available: LockAvailability.Ready?,
+    authenticating: Boolean,
+    statusText: Pair<String, Boolean>?,
+    onAuthenticate: () -> Unit,
+    onCredential: () -> Unit,
+    onSecuritySettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Scaffold(
         modifier = modifier.testTag(LockTags.SCREEN),
         containerColor = MaterialTheme.colorScheme.background,
@@ -192,19 +219,27 @@ fun LockScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Icon(
-                imageVector = Icons.Outlined.Lock,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(28.dp),
-            )
+            Box(
+                modifier = Modifier.size(112.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                NotebookMark(Modifier.size(62.dp))
+                Icon(
+                    Icons.Outlined.Lock,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.align(Alignment.BottomEnd)
+                        .background(MaterialTheme.colorScheme.background, CircleShape).padding(4.dp)
+                        .background(MaterialTheme.colorScheme.primary, CircleShape).padding(10.dp).size(21.dp),
+                )
+            }
 
             Spacer(Modifier.height(24.dp))
 
             Text(
                 text = stringResource(R.string.app_name),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
             )
 
             Spacer(Modifier.height(12.dp))
@@ -215,7 +250,7 @@ fun LockScreen(
                 } else {
                     stringResource(R.string.lock_title)
                 },
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onBackground,
                 textAlign = TextAlign.Center,
             )
@@ -231,12 +266,18 @@ fun LockScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
+                modifier = Modifier.widthIn(max = 360.dp),
             )
 
             if (statusText != null) {
                 Spacer(Modifier.height(12.dp))
                 Text(
                     text = statusText.first,
+                    modifier = Modifier.widthIn(max = 360.dp)
+                        .background(
+                            if (statusText.second) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surface,
+                            MaterialTheme.shapes.medium,
+                        ).padding(horizontal = 16.dp, vertical = 10.dp),
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (statusText.second) {
                         MaterialTheme.colorScheme.error
@@ -251,13 +292,15 @@ fun LockScreen(
 
             if (available == null) {
                 Button(
-                    onClick = { context.openSecuritySettings() },
+                    modifier = Modifier.widthIn(max = 264.dp).fillMaxWidth(),
+                    onClick = onSecuritySettings,
                 ) {
                     Text(stringResource(R.string.lock_open_security_settings))
                 }
             } else {
                 Button(
-                    onClick = { startAuthentication() },
+                    modifier = Modifier.widthIn(max = 264.dp).fillMaxWidth(),
+                    onClick = onAuthenticate,
                     enabled = !authenticating,
                 ) {
                     Text(stringResource(R.string.lock_unlock))
@@ -267,14 +310,14 @@ fun LockScreen(
             Spacer(Modifier.height(8.dp))
 
             if (available == null) {
-                TextButton(onClick = { startAuthentication() }) {
+                TextButton(onClick = onAuthenticate) {
                     Text(stringResource(R.string.lock_retry))
                 }
             } else if (available.mode == CredentialMode.BIOMETRIC) {
                 // Always offered in biometric mode: it is the only route for a device credential
                 // below API 30, and the way out when biometrics are locked out on any version.
                 TextButton(
-                    onClick = { startDeviceCredential() },
+                    onClick = onCredential,
                     enabled = !authenticating,
                     modifier = Modifier.testTag(LockTags.USE_CREDENTIAL),
                 ) {

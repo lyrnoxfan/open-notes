@@ -93,7 +93,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.privatenotes.R
+import com.example.privatenotes.data.repository.TagRepository
 import com.example.privatenotes.ui.components.ContentMaxWidth
+import com.example.privatenotes.ui.theme.tagColors
 
 /** Preserve the picker insertion point across activity recreation while the system picker is open. */
 @Composable
@@ -672,6 +674,7 @@ private fun TagEditorRow(
 @Composable
 private fun TagPill(text: String, onClick: () -> Unit, adding: Boolean) {
     val colors = MaterialTheme.colorScheme
+    val tag = tagColors(text)
     Row(
         modifier = Modifier
             .heightIn(min = 48.dp)
@@ -679,16 +682,16 @@ private fun TagPill(text: String, onClick: () -> Unit, adding: Boolean) {
             .clickable(onClick = onClick)
             .padding(vertical = 6.dp)
             .clip(CircleShape)
-            .background(if (adding) colors.primaryContainer else colors.surfaceVariant)
+            .background(if (adding) colors.primaryContainer else tag.surface)
             .padding(horizontal = 9.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (adding) Icon(Icons.Outlined.Add, null, Modifier.size(16.dp), tint = colors.primary)
         Text(text, style = MaterialTheme.typography.labelMedium,
-            color = if (adding) colors.onPrimaryContainer else colors.onSurface)
+            color = if (adding) colors.onPrimaryContainer else tag.ink)
         if (!adding) {
-            Icon(Icons.Outlined.Close, stringResource(R.string.editor_remove_tag, text), Modifier.size(16.dp))
+            Icon(Icons.Outlined.Close, stringResource(R.string.editor_remove_tag, text), Modifier.size(16.dp), tint = tag.ink)
         }
     }
 }
@@ -696,6 +699,8 @@ private fun TagPill(text: String, onClick: () -> Unit, adding: Boolean) {
 @Composable
 private fun TagDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
     var name by remember { mutableStateOf("") }
+    val cleaned = TagRepository.cleanName(name)
+    val tooLong = cleaned.length > TagRepository.MAX_NAME_LENGTH
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.editor_add_tag)) },
@@ -705,13 +710,15 @@ private fun TagDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
                 onValueChange = { name = it },
                 singleLine = true,
                 placeholder = { Text(stringResource(R.string.editor_tag_hint)) },
+                isError = tooLong,
+                supportingText = { Text("${cleaned.length} / ${TagRepository.MAX_NAME_LENGTH}") },
                 modifier = Modifier.testTag(EditorTags.TAG_INPUT),
             )
         },
         confirmButton = {
             TextButton(
-                onClick = { onConfirm(name) },
-                enabled = name.isNotBlank(),
+                onClick = { onConfirm(cleaned) },
+                enabled = cleaned.isNotEmpty() && !tooLong,
             ) {
                 Text(stringResource(R.string.dialog_confirm))
             }

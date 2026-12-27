@@ -10,6 +10,7 @@ import androidx.work.WorkInfo
 import java.io.File
 import com.example.privatenotes.AppContainer
 import com.example.privatenotes.data.NoteSettings
+import com.example.privatenotes.data.ThemeMode
 import com.example.privatenotes.data.backup.BackupDirectory
 import com.example.privatenotes.data.backup.BackupDocumentInfo
 import com.example.privatenotes.data.backup.BackupErrorKind
@@ -321,6 +322,9 @@ class BackupSettingsViewModel(
     fun setLocalRetention(count: Int) {
         statusStore.setLocalRetention(count)
     }
+
+    val themeMode = noteSettings.themeMode
+    fun setThemeMode(mode: ThemeMode) = noteSettings.setThemeMode(mode)
 
     /** Turns the trash on or off; persisted immediately, acted on by every delete path. */
     fun setTrashEnabled(enabled: Boolean) {

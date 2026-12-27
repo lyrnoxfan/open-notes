@@ -294,8 +294,8 @@ class NoteEditorViewModel(
      * has been persisted.
      */
     fun addTag(rawName: String) {
-        val name = rawName.trim()
-        if (name.isEmpty()) return
+        val name = TagRepository.cleanName(rawName)
+        if (name.isEmpty() || name.length > TagRepository.MAX_NAME_LENGTH) return
         if (_uiState.value.tags.any { it.name.equals(name, ignoreCase = true) }) return
 
         val id = noteId
