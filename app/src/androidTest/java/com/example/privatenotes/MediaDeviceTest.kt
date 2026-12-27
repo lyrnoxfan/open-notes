@@ -123,7 +123,26 @@ class MediaDeviceTest {
         // focus first; a sleeping headless emulator can leave Espresso looking at a stale system root.
         compose.waitUntil(10_000) { compose.activity.window.decorView.hasWindowFocus() }
         val native = androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withTagValue(org.hamcrest.Matchers.`is`("rich_media_native_editor")))
-        native.perform(androidx.test.espresso.action.ViewActions.click())
+        // The center of this mixed document may open an attachment. Tap the first text
+        // line using the rendered glyph coordinates, independent of toolbar/viewport height.
+        native.perform(androidx.test.espresso.action.GeneralClickAction(
+            androidx.test.espresso.action.Tap.SINGLE,
+            androidx.test.espresso.action.CoordinatesProvider { view ->
+                val editor = view as com.example.privatenotes.feature.notes.RichMediaEditText
+                check(editor.text.startsWith("前文"))
+                val layout = editor.layout
+                val xy = IntArray(2)
+                editor.getLocationOnScreen(xy)
+                floatArrayOf(
+                    xy[0] + editor.totalPaddingLeft - editor.scrollX +
+                        (layout.getPrimaryHorizontal(0) + layout.getPrimaryHorizontal(1)) / 2f,
+                    xy[1] + editor.totalPaddingTop - editor.scrollY +
+                        (layout.getLineTop(0) + layout.getLineBottom(0)) / 2f,
+                )
+            },
+            androidx.test.espresso.action.Press.FINGER,
+            android.view.InputDevice.SOURCE_TOUCHSCREEN, 0,
+        ))
         compose.waitUntil(5_000) { compose.runOnIdle { nativeEditor().hasFocus() } }
         // Mutate the real native editable buffer at the document start; this deterministically
         // exercises the RichMediaEditText -> TextFieldState -> autosave bridge on API 26/35.
@@ -169,7 +188,7 @@ class MediaDeviceTest {
                 val xy = IntArray(2); editor.getLocationOnScreen(xy)
                 floatArrayOf(xy[0] + editor.width / 2f, xy[1] + editor.totalPaddingTop +
                     (editor.layout.getLineTop(line) + editor.layout.getLineBottom(line)) / 2f - editor.scrollY)
-            }, androidx.test.espresso.action.Press.FINGER))
+            }, androidx.test.espresso.action.Press.FINGER, android.view.InputDevice.SOURCE_TOUCHSCREEN, 0))
         compose.waitUntil(30000) { compose.onAllNodesWithTag("media_play_pause").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("media_play_pause").performClick()
         val progressed = runCatching {
