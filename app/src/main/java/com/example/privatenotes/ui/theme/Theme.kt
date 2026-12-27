@@ -36,7 +36,7 @@ private val LightColors = lightColorScheme(
     outline = DesignTokens.Light.dividerStrong,
     outlineVariant = DesignTokens.Light.divider,
     error = DesignTokens.Light.error,
-    errorContainer = DesignTokens.Light.surfaceMuted,
+    errorContainer = Color(0xFFF3DDD5),
     onErrorContainer = DesignTokens.Light.error,
     // Container roles are all asked for by menus, dialogs and sheets. Left unmapped they would
     // fall back to Material's grey ramp and put a cold slab in the middle of a warm paper page.
@@ -77,7 +77,7 @@ private val DarkColors = darkColorScheme(
     outline = DesignTokens.Dark.dividerStrong,
     outlineVariant = DesignTokens.Dark.divider,
     error = DesignTokens.Dark.error,
-    errorContainer = DesignTokens.Dark.surfaceMuted,
+    errorContainer = Color(0xFF51372D),
     onErrorContainer = DesignTokens.Dark.error,
     // Container roles are all asked for by menus, dialogs and sheets. Left unmapped they would
     // fall back to Material's grey ramp and put a cold slab in the middle of a warm paper page.

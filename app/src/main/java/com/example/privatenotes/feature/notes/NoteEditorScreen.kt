@@ -3,14 +3,24 @@ package com.example.privatenotes.feature.notes
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Pending
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.fillMaxSize
@@ -331,27 +341,13 @@ internal fun EditorContent(
                     }
                 },
                 title = {
-                    if ((state.saveStatus as? SaveStatus.Failed)?.retryable == true) {
-                        TextButton(enabled = !state.mediaBusy, onClick = {
-                            onContentChange(bodyState.text.toString())
-                            onFlush()
-                        }, modifier = Modifier.testTag(EditorTags.STATUS)) {
-                            Text(stringResource(R.string.editor_retry_save), color = MaterialTheme.colorScheme.error)
-                        }
-                    } else Text(
-                        text = state.saveStatus.label(),
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.testTag(EditorTags.STATUS),
-                        color = when (state.saveStatus) {
-                            is SaveStatus.Failed -> MaterialTheme.colorScheme.error
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    SaveIndicator(state.saveStatus, !state.mediaBusy) {
+                        onContentChange(bodyState.text.toString())
+                        onFlush()
+                    }
                 },
                 actions = {
-                    Surface(
+                    if (!state.isPreview) Surface(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -431,43 +427,35 @@ internal fun EditorContent(
                     .fillMaxSize()
                     .padding(horizontal = 24.dp),
             ) {
-                if (state.isPreview) {
-                    Text(
-                        text = stringResource(R.string.editor_reading),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(top = 12.dp, bottom = 6.dp),
-                    )
-                    if (state.title.isNotBlank()) {
-                        Text(state.title, style = MaterialTheme.typography.headlineSmall,
+                if (!state.isPreview) {
+                    if (!bodyImeVisible) {
+                        EditorTitle(
+                            title = state.title,
+                            onTitleChange = onTitleChange,
+                            enabled = !state.mediaBusy,
+                        )
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        if (bodyImeVisible) {
+                            Spacer(Modifier.weight(1f))
+                        } else {
+                            TagEditorRow(
+                                tags = state.tags,
+                                onAdd = { tagDialogOpen = true },
+                                onRemove = onRemoveTag,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        mediaContent(bodyState.text.toString(), bodyState.selection.end)
+                    }
+                    if (state.mediaBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    state.mediaError?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    if (state.tags.isNotEmpty()) {
-                        Text(state.tags.joinToString("   ") { "#${it.name}" },
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 6.dp))
-                    }
-                    HorizontalDivider(Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                } else if (!bodyImeVisible) {
-                    EditorTitle(
-                        title = state.title,
-                        onTitleChange = onTitleChange,
-                        enabled = !state.mediaBusy,
-                    )
-
-                    TagEditorRow(
-                        tags = state.tags,
-                        onAdd = { tagDialogOpen = true },
-                        onRemove = onRemoveTag,
-                    )
-
+                    HorizontalDivider(Modifier.padding(top = 4.dp, bottom = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 }
-                // Keep insertion actions reachable while typing at a body caret.
-                if (!state.isPreview) mediaContent(bodyState.text.toString(), bodyState.selection.end)
 
-                // One shared box for both modes: the geometry cannot differ between them.
                 Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
                     Crossfade(
                         targetState = state.isPreview,
@@ -477,6 +465,7 @@ internal fun EditorContent(
                         if (preview) {
                             InlineMediaPreview(
                                 body = state.content,
+                                header = { ReadingHeader(state.title, state.tags) },
                                 media = state.media,
                                 imagePreview = viewModelMediaImagePreview,
                                 videoSource = viewModelMediaVideoSource,
@@ -505,9 +494,56 @@ internal fun EditorContent(
     }
 }
 
+/** The top bar can leave less than 64dp for status on a narrow device. */
+@Composable
+private fun SaveIndicator(status: SaveStatus, enabled: Boolean, retry: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val label = status.label()
+    val retryable = status is SaveStatus.Failed && status.retryable
+    val color = when (status) {
+        is SaveStatus.Saved -> colors.primary
+        is SaveStatus.Failed -> colors.error
+        else -> colors.onSurfaceVariant
+    }
+    val icon = when (status) {
+        is SaveStatus.Saved -> Icons.Outlined.Check
+        is SaveStatus.Failed -> Icons.Outlined.ErrorOutline
+        SaveStatus.Saving -> Icons.Outlined.Pending
+        SaveStatus.Pending -> Icons.Outlined.Schedule
+        SaveStatus.Idle -> return
+    }
+    BoxWithConstraints {
+        val scale = LocalDensity.current.fontScale
+        val modifier = Modifier.testTag(EditorTags.STATUS)
+        when {
+            retryable -> {
+                val action = stringResource(R.string.editor_retry_save)
+                if (maxWidth < 120.dp * scale) {
+                    IconButton(onClick = retry, enabled = enabled, modifier = modifier) {
+                        Icon(icon, action, tint = color)
+                    }
+                } else {
+                    TextButton(onClick = retry, enabled = enabled, modifier = modifier) {
+                        Text(action, color = color, maxLines = 1)
+                    }
+                }
+            }
+            maxWidth < 56.dp * scale -> Icon(icon, label, modifier.size(22.dp), tint = color)
+            else -> Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (this@BoxWithConstraints.maxWidth >= 80.dp * scale) Icon(icon, null, Modifier.size(16.dp), tint = color)
+                Text(label, modifier, style = MaterialTheme.typography.labelSmall, color = color,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
 @Composable
 private fun EditorTitle(title: String, onTitleChange: (String) -> Unit, enabled: Boolean) {
-    val titleStyle = MaterialTheme.typography.headlineSmall
+    val titleStyle = MaterialTheme.typography.headlineMedium
     // No alpha on the placeholder: at 70% the ink drops under 4.5:1 in dark mode.
     val placeholderColor = MaterialTheme.colorScheme.onSurfaceVariant
 
@@ -592,59 +628,68 @@ private fun EditorBody(state: TextFieldState, onFocusChanged: (Boolean) -> Unit,
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** Scroll the heading with the article so long titles never displace the whole body. */
+@Composable
+private fun ReadingHeader(title: String, tags: List<EditorTag>) {
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(Icons.AutoMirrored.Outlined.MenuBook, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            Text(stringResource(R.string.editor_reading), style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary)
+        }
+        if (title.isNotBlank()) {
+            Text(title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(top = 12.dp))
+        }
+        if (tags.isNotEmpty()) {
+            Text(tags.joinToString("   ") { "#${it.name}" },
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(top = 8.dp))
+        }
+        HorizontalDivider(Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}
+
+/** Keep all tags reachable without adding a new line for every long label. */
 @Composable
 private fun TagEditorRow(
     tags: List<EditorTag>,
     onAdd: () -> Unit,
     onRemove: (EditorTag) -> Unit,
+    modifier: Modifier,
 ) {
-    // Wraps rather than scrolls: at fontScale 2.0 four pills do not fit on one line, and a row
-    // that silently hides the last tag is worse than a second line.
-    FlowRow(
-        modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.Start),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        TagPill(text = stringResource(R.string.editor_add_tag), onClick = onAdd)
-        tags.forEach { tag ->
-            TagPill(
-                text = tag.name,
-                onClick = { onRemove(tag) },
-                trailing = {
-                    Icon(
-                        imageVector = Icons.Outlined.Close,
-                        contentDescription = stringResource(R.string.editor_remove_tag, tag.name),
-                        modifier = Modifier.size(14.dp),
-                    )
-                },
-            )
+    LazyRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        item {
+            TagPill(stringResource(R.string.editor_add_tag), onAdd, adding = true)
         }
+        items(tags) { tag -> TagPill(tag.name, { onRemove(tag) }, adding = false) }
     }
 }
 
-/** A hairline capsule, matching the filter chips on the list. */
 @Composable
-private fun TagPill(
-    text: String,
-    onClick: () -> Unit,
-    trailing: @Composable (() -> Unit)? = null,
-) {
+private fun TagPill(text: String, onClick: () -> Unit, adding: Boolean) {
+    val colors = MaterialTheme.colorScheme
     Row(
         modifier = Modifier
-            .border(1.dp, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.small)
-            .background(MaterialTheme.colorScheme.background, MaterialTheme.shapes.small)
+            .heightIn(min = 48.dp)
+            .then(if (adding) Modifier.testTag(EditorTags.ADD_TAG) else Modifier)
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(vertical = 6.dp)
+            .clip(CircleShape)
+            .background(if (adding) colors.primaryContainer else colors.surfaceVariant)
+            .padding(horizontal = 9.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        trailing?.invoke()
+        if (adding) Icon(Icons.Outlined.Add, null, Modifier.size(16.dp), tint = colors.primary)
+        Text(text, style = MaterialTheme.typography.labelMedium,
+            color = if (adding) colors.onPrimaryContainer else colors.onSurface)
+        if (!adding) {
+            Icon(Icons.Outlined.Close, stringResource(R.string.editor_remove_tag, text), Modifier.size(16.dp))
+        }
     }
 }
 

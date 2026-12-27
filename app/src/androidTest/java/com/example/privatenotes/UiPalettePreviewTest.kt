@@ -18,6 +18,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import com.example.privatenotes.feature.notes.NoteListTags
 import androidx.test.platform.app.InstrumentationRegistry
+import com.example.privatenotes.data.local.TagEntity
+import com.example.privatenotes.feature.notes.MediaAttachments
 import com.example.privatenotes.data.local.NoteEntity
 import com.example.privatenotes.data.local.NoteWithTags
 import com.example.privatenotes.feature.backup.BackupSettingsUiState
@@ -65,17 +67,21 @@ class UiPalettePreviewTest {
     }
 
     private fun renderList(dark: Boolean, largeNarrow: Boolean = false) {
+        val tags = listOf("日常", "灵感", "读书", "旅行", "工作").map { TagEntity(it, it, 0, 0) }
         val notes = listOf(
             "慢慢记录，认真生活" to "留一点时间给自己，也给那些值得记住的小事。",
             "周末的散步计划" to "沿着河边走走，带一本书，找一家安静的小店。",
             "一些新的想法" to "不急着整理，先把这一刻的灵感写下来。",
         ).mapIndexed { index, (title, content) ->
-            NoteWithTags(NoteEntity("preview-$index", title, content, 1_792_684_800_000L, 1_792_684_800_000L), emptyList())
+            NoteWithTags(
+                NoteEntity("preview-$index", title, content, 1_792_684_800_000L, 1_792_684_800_000L),
+                tags.drop(index).take(2),
+            )
         }
         compose.setContent {
             PreviewHost(dark, largeNarrow) {
                 NoteListContent(
-                    state = NoteListUiState(notes = notes, isLoading = false),
+                    state = NoteListUiState(notes = notes, tags = tags, isLoading = false),
                     snackbarHostState = SnackbarHostState(),
                     onCreateNote = {}, onOpenNote = {}, onOpenTrash = {}, onOpenSettings = {},
                     onQueryChange = {}, onTagSelected = {}, onClearFilters = {}, onDeleteNote = {},
@@ -94,9 +100,11 @@ class UiPalettePreviewTest {
                 EditorContent(
                     state = NoteEditorUiState(
                         title = "慢慢记录，认真生活", isLoaded = true,
+                        pendingTags = listOf("日常", "灵感"), canUndo = true,
                         content = "今天终于给自己留了一点空白。\n\n窗边的光很温柔，茶还热着。那些细小的念头，也值得被认真记下来。\n\n不必写得完整，只要真实。",
                         saveStatus = SaveStatus.Saved(1_792_684_800_000L),
                     ),
+                    mediaContent = { _, _ -> MediaAttachments(NoteEditorUiState(isLoaded = true), {}, {}) },
                     onTitleChange = {}, onContentChange = {}, onTogglePreview = {}, onDelete = {},
                     onAddTag = {}, onRemoveTag = {}, onBack = {},
                 )

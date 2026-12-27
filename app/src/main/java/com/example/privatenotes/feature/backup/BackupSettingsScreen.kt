@@ -19,12 +19,25 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.PermMedia
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Tag
+import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.AlertDialog
 import com.example.privatenotes.ui.components.NoteButton as Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.example.privatenotes.ui.components.readingWidth
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -248,87 +261,87 @@ internal fun SettingsContent(
             )
         },
     ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
-        ) {
-            if (state.busy) {
+        Box(Modifier.fillMaxSize().padding(innerPadding), contentAlignment = Alignment.TopCenter) {
+            LazyColumn(
+                modifier = Modifier.readingWidth().fillMaxHeight(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            ) {
+                if (state.busy) {
+                    item {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                        )
+                    }
+                }
+
                 item {
-                    LinearProgressIndicator(
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                        color = MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                    SettingsSection(title = stringResource(R.string.settings_section_lock), icon = Icons.Outlined.Lock) {
+                        lockRow()
+                    }
+                }
+
+                item {
+                    TrashSection(
+                        trashEnabled = state.trashEnabled,
+                        onToggle = actions.onTrashEnabledChange,
                     )
                 }
-            }
 
-            item {
-                SettingsSection(title = stringResource(R.string.settings_section_lock)) {
-                    lockRow()
+                item {
+                    LocalBackupSection(
+                        state = state,
+                        onChooseDirectory = actions.onChooseDirectory,
+                        onBackupNow = { showLocalBackupDialog = true },
+                        onRetentionChange = actions.onLocalRetentionChange,
+                    )
                 }
-            }
 
-            item {
-                TrashSection(
-                    trashEnabled = state.trashEnabled,
-                    onToggle = actions.onTrashEnabledChange,
-                )
-            }
+                item { streamingRow() }
 
-            item {
-                LocalBackupSection(
-                    state = state,
-                    onChooseDirectory = actions.onChooseDirectory,
-                    onBackupNow = { showLocalBackupDialog = true },
-                    onRetentionChange = actions.onLocalRetentionChange,
-                )
-            }
+                item {
+                    WebDavSection(
+                        state = state,
+                        onBaseUrlChange = actions.onBaseUrlChange,
+                        onUsernameChange = actions.onUsernameChange,
+                        onRemoteDirectoryChange = actions.onRemoteDirectoryChange,
+                        onPasswordChange = actions.onPasswordChange,
+                        onSave = actions.onSaveWebDav,
+                        onTest = actions.onTestConnection,
+                        onUploadNow = { showRemoteBackupDialog = true },
+                        onAutoSyncChange = actions.onAutoSyncChange,
+                        onListRemote = actions.onListRemote,
+                    )
+                }
 
-            item { streamingRow() }
+                item {
+                    ImportSection(
+                        state = state,
+                        onPickFile = actions.onPickImportFile,
+                    )
+                }
 
-            item {
-                WebDavSection(
-                    state = state,
-                    onBaseUrlChange = actions.onBaseUrlChange,
-                    onUsernameChange = actions.onUsernameChange,
-                    onRemoteDirectoryChange = actions.onRemoteDirectoryChange,
-                    onPasswordChange = actions.onPasswordChange,
-                    onSave = actions.onSaveWebDav,
-                    onTest = actions.onTestConnection,
-                    onUploadNow = { showRemoteBackupDialog = true },
-                    onAutoSyncChange = actions.onAutoSyncChange,
-                    onListRemote = actions.onListRemote,
-                )
-            }
-
-            item {
-                ImportSection(
-                    state = state,
-                    onPickFile = actions.onPickImportFile,
-                )
-            }
-
-            item {
-                SettingsSection(title = stringResource(R.string.settings_section_tags)) {
-                    TextButton(
-                        onClick = actions.onOpenTags,
-                        contentPadding = PaddingValues(0.dp),
-                        modifier = Modifier.testTag(SettingsTags.TAGS),
-                    ) {
-                        Text(stringResource(R.string.settings_section_tags))
+                item {
+                    SettingsSection(title = stringResource(R.string.settings_section_tags), icon = Icons.Outlined.Tag) {
+                        TextButton(
+                            onClick = actions.onOpenTags,
+                            contentPadding = PaddingValues(0.dp),
+                            modifier = Modifier.testTag(SettingsTags.TAGS),
+                        ) {
+                            Text(stringResource(R.string.settings_open_tags))
+                        }
+                        SectionHint(stringResource(R.string.settings_tags_hint))
                     }
-                    SectionHint(stringResource(R.string.settings_tags_hint))
                 }
-            }
 
-            item {
-                StatusSection(state = state)
-            }
+                item {
+                    StatusSection(state = state)
+                }
 
-            item {
-                AboutSection()
+                item {
+                    AboutSection()
+                }
             }
         }
     }
@@ -424,27 +437,28 @@ internal fun SettingsContent(
     }
 }
 
-/** Inset, rounded settings groups with a quiet hairline and clear section hierarchy. */
+/** An icon and heading identify each group, including on large-text layouts. */
 @Composable
 private fun SettingsSection(
     title: String,
+    icon: ImageVector,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
-        modifier = Modifier.fillMaxWidth().padding(top = 20.dp)
+        modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
             .background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.large)
             .padding(18.dp),
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onBackground,
-        )
-        HorizontalDivider(
-            modifier = Modifier.padding(top = 8.dp),
-            thickness = 0.5.dp,
-            color = MaterialTheme.colorScheme.outlineVariant,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.background(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.shapes.small)
+                    .padding(8.dp).size(20.dp),
+            )
+            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+        }
         Column(
             modifier = Modifier.padding(top = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -458,7 +472,7 @@ private fun SettingsSection(
 private fun TrashSection(trashEnabled: Boolean, onToggle: (Boolean) -> Unit) {
     var confirmDisable by remember { mutableStateOf(false) }
 
-    SettingsSection(title = stringResource(R.string.settings_section_trash)) {
+    SettingsSection(title = stringResource(R.string.settings_section_trash), icon = Icons.Outlined.DeleteOutline) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -550,7 +564,7 @@ private fun LocalBackupSection(
     onBackupNow: () -> Unit,
     onRetentionChange: (Int) -> Unit,
 ) {
-    SettingsSection(title = stringResource(R.string.backup_section_local)) {
+    SettingsSection(title = stringResource(R.string.backup_section_local), icon = Icons.Outlined.FolderOpen) {
         when {
             !state.localConfigured -> SectionHint(stringResource(R.string.backup_local_none))
 
@@ -644,7 +658,7 @@ private fun WebDavSection(
     onAutoSyncChange: (Boolean) -> Unit,
     onListRemote: () -> Unit,
 ) {
-    SettingsSection(title = stringResource(R.string.backup_section_remote)) {
+    SettingsSection(title = stringResource(R.string.backup_section_remote), icon = Icons.Outlined.Cloud) {
         if (!state.remoteConfigured) {
             SectionHint(stringResource(R.string.backup_remote_none))
         }
@@ -758,7 +772,7 @@ private fun ImportSection(
     state: BackupSettingsUiState,
     onPickFile: () -> Unit,
 ) {
-    SettingsSection(title = stringResource(R.string.backup_section_import)) {
+    SettingsSection(title = stringResource(R.string.backup_section_import), icon = Icons.Outlined.Restore) {
         OutlinedButton(
             onClick = onPickFile,
             enabled = !state.busy,
@@ -773,7 +787,7 @@ private fun ImportSection(
 /** Both destinations, side by side in reading order: success first, then the last failure. */
 @Composable
 private fun StatusSection(state: BackupSettingsUiState) {
-    SettingsSection(title = stringResource(R.string.settings_section_status)) {
+    SettingsSection(title = stringResource(R.string.settings_section_status), icon = Icons.Outlined.History) {
         StatusLine(
             label = stringResource(R.string.backup_section_local),
             lastSuccessAt = state.localLastSuccessAt,
@@ -857,7 +871,7 @@ private fun AboutSection() {
         }.getOrDefault("")
     }
 
-    SettingsSection(title = stringResource(R.string.settings_section_about)) {
+    SettingsSection(title = stringResource(R.string.settings_section_about), icon = Icons.Outlined.Info) {
         AboutRow(
             label = stringResource(R.string.settings_about_version),
             value = versionName,
@@ -1282,7 +1296,7 @@ private fun StreamingBackupSection(viewModel: BackupSettingsViewModel, lock: App
         if (uri != null && password != null) viewModel.streamingBackup(uri, resolver, password, true)
         else password?.fill('\u0000')
     }
-    SettingsSection(title = "大媒体加密备份") {
+    SettingsSection(title = "大媒体加密备份", icon = Icons.Outlined.PermMedia) {
         Text("此格式流式携带正文中的图片和视频；可用空间不足时会中止，不再使用原有的文件大小配额。本地自动备份与 WebDAV 也使用流式格式；原有 JSON / PNB 仍可导入。此处导出加密 PNM，请记住密码，旧版应用不能读取新流式格式。")
         OutlinedButton(enabled = !busy, onClick = { prompt = false }, modifier = Modifier.testTag("stream_backup_export")) { Text("导出含媒体的加密备份") }
         OutlinedButton(enabled = !busy, onClick = { prompt = true }, modifier = Modifier.testTag("stream_backup_restore")) { Text("恢复大媒体加密备份") }

@@ -11,6 +11,7 @@
     <string name="note_list_new">新建笔记</string>
     <string name="note_list_trash">回收站</string>
     <string name="note_list_delete">删除</string>
+    <string name="note_all_tags">全部</string>
     <string name="note_tags_label">标签：%1$s</string>
     <string name="note_list_selection_title">已选 %1$d 篇</string>
     <string name="note_list_select_all">全选</string>
@@ -22,6 +23,7 @@
     <string name="note_list_batch_confirm_title">永久删除 %1$d 篇笔记？</string>
     <string name="note_list_batch_confirm_body">回收站已关闭，删除后无法恢复。</string>
 
+    <string name="note_search_short">搜索笔记</string>
     <string name="note_list_search_hint">搜索标题或正文</string>
     <string name="note_total">共 %1$d 篇 · %2$s</string>
     <string name="note_matches">找到 %1$d 篇 · %2$s</string>
@@ -39,6 +41,8 @@
     <string name="note_list_settings">设置</string>
 
     <!-- 编辑 -->
+    <string name="editor_insert_image">插入图片</string>
+    <string name="editor_insert_video">插入视频</string>
     <string name="editor_title_hint">标题</string>
     <string name="editor_content_hint">开始写…</string>
     <string name="editor_back">返回</string>
@@ -140,6 +144,7 @@
     <string name="trash_settings_disable_confirm_body">关闭后，删除笔记将直接永久删除，无法恢复。回收站里已有的笔记仍保留到 30 天期满。</string>
     <string name="settings_section_status">备份状态</string>
     <string name="settings_section_about">关于</string>
+    <string name="settings_open_tags">查看与整理标签</string>
     <string name="settings_section_tags">标签管理</string>
     <string name="settings_tags_summary">%1$d 个标签</string>
     <string name="settings_tags_hint">改名、删除，以及每个标签被多少篇笔记使用。</string>

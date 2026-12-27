@@ -1,57 +1,59 @@
 package com.example.privatenotes.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.privatenotes.R
 
-/** Read-only tag labels under a note entry (§4.3). */
+/** The time and selection controls keep their own space even with 40-character tags. */
 @Composable
 fun TagLabelRow(tags: List<String>, modifier: Modifier = Modifier) {
     if (tags.isEmpty()) return
-    val shown = tags.take(MAX_LABELS)
-    // TalkBack reads one clean phrase - the whole list, not just the four shown - instead of
-    // spelling out each "#tag".
+    val count = 2
     val description = stringResource(R.string.note_tags_label, tags.joinToString("、"))
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .semantics(mergeDescendants = true) {
-                contentDescription = description
-            },
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier.clearAndSetSemantics { contentDescription = description },
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        shown.forEach { tag ->
+        tags.take(count).forEach { tag ->
             Text(
                 text = "#$tag",
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+                    .background(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.shapes.extraSmall)
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
             )
+        }
+        if (tags.size > count) {
+            Text("+${tags.size - count}", style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
     }
 }
 
-/**
- * Horizontally scrollable tag filter (§4.3, §7.3).
- *
- * Chips are quiet by default: a hairline outline on the page background, no fill. Only the tag
- * that is actually filtering the list is filled, so the row reads as a filter state rather than
- * a row of buttons.
- */
 @Composable
 fun TagFilterRow(
     tags: List<String>,
@@ -63,32 +65,39 @@ fun TagFilterRow(
     LazyRow(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 0.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp),
     ) {
+        item {
+            TagFilter(stringResource(R.string.note_all_tags), selectedTag == null) { onSelect(null) }
+        }
         items(tags, key = { it }) { tag ->
-            val selected = tag == selectedTag
-            FilterChip(
-                selected = selected,
-                onClick = { onSelect(tag) },
-                label = { Text(tag, style = MaterialTheme.typography.labelMedium) },
-                shape = androidx.compose.foundation.shape.CircleShape,
-                colors = FilterChipDefaults.filterChipColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                ),
-                border = FilterChipDefaults.filterChipBorder(
-                    enabled = true,
-                    selected = selected,
-                    borderColor = MaterialTheme.colorScheme.outline,
-                    selectedBorderColor = MaterialTheme.colorScheme.primaryContainer,
-                    borderWidth = 1.dp,
-                    selectedBorderWidth = 1.dp,
-                ),
-            )
+            TagFilter(tag, tag == selectedTag) { onSelect(tag) }
         }
     }
 }
 
-private const val MAX_LABELS = 4
+@Composable
+private fun TagFilter(label: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = {
+            Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp))
+        },
+        shape = CircleShape,
+        colors = FilterChipDefaults.filterChipColors(
+            containerColor = colors.surface,
+            labelColor = colors.onSurfaceVariant,
+            selectedContainerColor = colors.primary,
+            selectedLabelColor = colors.onPrimary,
+        ),
+        border = FilterChipDefaults.filterChipBorder(
+            enabled = true,
+            selected = selected,
+            borderColor = colors.outlineVariant,
+            selectedBorderColor = colors.primary,
+        ),
+    )
+}

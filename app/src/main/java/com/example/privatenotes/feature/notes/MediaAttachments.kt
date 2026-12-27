@@ -15,6 +15,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.ui.res.stringResource
+import com.example.privatenotes.R
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -37,14 +41,15 @@ internal fun MediaAttachments(
     onImage: () -> Unit,
     onVideo: () -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth().testTag("media_attachments"), horizontalArrangement = Arrangement.End) {
-        TextButton(onClick = onImage, enabled = !state.mediaBusy && state.isLoaded && state.loadError == null,
-            modifier = Modifier.testTag("add_image")) { Text("图片") }
-        TextButton(onClick = onVideo, enabled = !state.mediaBusy && state.isLoaded && state.loadError == null,
-            modifier = Modifier.testTag("add_video")) { Text("视频") }
+    val enabled = !state.mediaBusy && state.isLoaded && state.loadError == null
+    Row(Modifier.testTag("media_attachments")) {
+        IconButton(onClick = onImage, enabled = enabled, modifier = Modifier.testTag("add_image")) {
+            Icon(Icons.Outlined.Image, stringResource(R.string.editor_insert_image))
+        }
+        IconButton(onClick = onVideo, enabled = enabled, modifier = Modifier.testTag("add_video")) {
+            Icon(Icons.Outlined.Videocam, stringResource(R.string.editor_insert_video))
+        }
     }
-    if (state.mediaBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
-    state.mediaError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
 }
 
 /** Render note text and media blocks in a single scrolling column, preserving body order. */
@@ -55,10 +60,12 @@ internal fun InlineMediaPreview(
     imagePreview: suspend (NoteMediaEntity) -> Bitmap,
     videoSource: suspend (NoteMediaEntity) -> MediaDataSource,
     onRemove: (NoteMediaEntity) -> Unit,
+    header: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val byId = remember(media) { media.associateBy { it.id } }
-    LazyColumn(modifier.fillMaxSize()) {
+    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
+        item(key = "heading") { header() }
         itemsIndexed(InlineMediaSyntax.split(body)) { index, part ->
             part.text?.takeIf { it.isNotBlank() }?.let { text ->
                 MarkdownText(text, Modifier.fillMaxWidth(), scrollable = false)

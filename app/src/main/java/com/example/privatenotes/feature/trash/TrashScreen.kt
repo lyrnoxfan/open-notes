@@ -45,6 +45,8 @@ import com.example.privatenotes.data.local.NoteEntity
 import com.example.privatenotes.data.repository.NoteRepository
 import com.example.privatenotes.feature.notes.SearchField
 import com.example.privatenotes.feature.notes.plainExcerpt
+import com.example.privatenotes.feature.notes.highlighted
+import com.example.privatenotes.ui.components.readingWidth
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -192,53 +194,56 @@ internal fun TrashContent(
         },
         containerColor = MaterialTheme.colorScheme.background,
     ) { innerPadding ->
-        Column(Modifier.fillMaxSize().padding(innerPadding)) {
-            SearchField(query, onQueryChange, testTag = "trash_search")
-            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                when {
-                    isLoading -> CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                    errorMessage != null -> Text(
-                        text = errorMessage,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(32.dp),
-                    )
-                    notes.isEmpty() -> Text(
-                        text = stringResource(if (query.isBlank()) R.string.trash_empty_title else R.string.trash_no_results),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 40.dp),
-                    )
-                    else -> LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(vertical = 8.dp),
-                    ) {
-                        item {
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.trash_count, notes.size),
-                                    modifier = Modifier.padding(vertical = 14.dp),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                if (notes.size > 1) {
-                                    TextButton(onClick = { restoreIds = notes.map { it.id } }) {
-                                        Text(stringResource(
-                                            if (query.isBlank()) R.string.trash_restore_all else R.string.trash_restore_results,
-                                        ))
+        Box(Modifier.fillMaxSize().padding(innerPadding), contentAlignment = Alignment.TopCenter) {
+            Column(Modifier.readingWidth()) {
+                SearchField(query, onQueryChange, testTag = "trash_search")
+                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    when {
+                        isLoading -> CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                        errorMessage != null -> Text(
+                            text = errorMessage,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(32.dp),
+                        )
+                        notes.isEmpty() -> Text(
+                            text = stringResource(if (query.isBlank()) R.string.trash_empty_title else R.string.trash_no_results),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 40.dp),
+                        )
+                        else -> LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(vertical = 8.dp),
+                        ) {
+                            item {
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.trash_count, notes.size),
+                                        modifier = Modifier.padding(vertical = 14.dp),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    if (notes.size > 1) {
+                                        TextButton(onClick = { restoreIds = notes.map { it.id } }) {
+                                            Text(stringResource(
+                                                if (query.isBlank()) R.string.trash_restore_all else R.string.trash_restore_results,
+                                            ))
+                                        }
                                     }
                                 }
                             }
-                        }
-                        items(notes, key = { it.id }) { note ->
-                            TrashRow(
-                                note = note,
-                                onRestore = { onRestore(note.id) },
-                                onDeleteForever = { pendingDeletion = note },
-                            )
+                            items(notes, key = { it.id }) { note ->
+                                TrashRow(
+                                    query = query,
+                                    note = note,
+                                    onRestore = { onRestore(note.id) },
+                                    onDeleteForever = { pendingDeletion = note },
+                                )
+                            }
                         }
                     }
                 }
@@ -250,6 +255,7 @@ internal fun TrashContent(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TrashRow(
+    query: String,
     note: NoteEntity,
     onRestore: () -> Unit,
     onDeleteForever: () -> Unit,
@@ -263,7 +269,7 @@ private fun TrashRow(
         .background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.large)
         .padding(20.dp)) {
         Text(
-            text = note.title.ifBlank { stringResource(R.string.note_untitled) },
+            text = highlighted(note.title.ifBlank { stringResource(R.string.note_untitled) }, query),
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onBackground,
             maxLines = 1,
@@ -272,7 +278,7 @@ private fun TrashRow(
         val excerpt = remember(note.content) { plainExcerpt(note.content) }
         if (excerpt.isNotBlank()) {
             Text(
-                text = excerpt,
+                text = highlighted(excerpt, query),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyMedium,

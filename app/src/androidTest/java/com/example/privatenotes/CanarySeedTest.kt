@@ -67,9 +67,7 @@ class CanarySeedTest {
             !visible
         }
         composeRule.waitForIdle()
-        // By text, not by tag: EditorTags.ADD_TAG is declared but no longer applied to the pill
-        // that replaced the AssistChip (recorded in docs/test-report.md as a defect).
-        composeRule.onNode(hasText("添加标签")).performClick()
+        composeRule.onNodeWithTag(EditorTags.ADD_TAG).performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag(EditorTags.TAG_INPUT).performTextInput(CANARY_TAG)
         composeRule.onNode(hasText("确定")).performClick()

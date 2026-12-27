@@ -1,6 +1,17 @@
 package com.example.privatenotes.feature.notes
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.SearchOff
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
+import com.example.privatenotes.ui.components.NotebookMark
+import com.example.privatenotes.ui.components.ReadingColumn
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -30,7 +41,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
@@ -69,6 +79,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -83,7 +94,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.privatenotes.ui.theme.LocalActionColors
 import com.example.privatenotes.R
 import com.example.privatenotes.data.NoteOrder
 import com.example.privatenotes.data.local.NoteWithTags
@@ -253,8 +263,8 @@ internal fun NoteListContent(
                 onClick = onCreateNote,
                 modifier = Modifier.testTag(NoteListTags.CREATE),
                 shape = MaterialTheme.shapes.large,
-                containerColor = LocalActionColors.current.first,
-                contentColor = LocalActionColors.current.second,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
                 elevation = androidx.compose.material3.FloatingActionButtonDefaults.elevation(
                     defaultElevation = 2.dp,
                     pressedElevation = 3.dp,
@@ -263,9 +273,9 @@ internal fun NoteListContent(
                 ),
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.Add,
+                    imageVector = Icons.Outlined.EditNote,
                     contentDescription = stringResource(R.string.note_list_new),
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier.size(30.dp),
                 )
             }
         },
@@ -317,6 +327,8 @@ internal fun NoteListContent(
                                 val row: @Composable () -> Unit = {
                                     NoteRow(
                                         entry = entry,
+                                        order = state.order,
+                                        query = state.query,
                                         selecting = state.isSelecting,
                                         picked = entry.note.id in state.selection,
                                         onClick = {
@@ -384,22 +396,64 @@ private fun ListTopBar(
     onOpenSettings: () -> Unit,
     trashEnabled: Boolean,
 ) {
-    TopAppBar(
-        title = {
-            Column {
-                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, maxLines = 1)
-                if (!state.isLoading && state.errorMessage == null) {
-                    Text(
-                        stringResource(if (state.isFiltering) R.string.note_matches else R.string.note_total,
-                            state.notes.size, stringResource(state.order.labelRes())),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
+    ReadingColumn(Modifier.windowInsetsPadding(TopAppBarDefaults.windowInsets)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp)) {
+            val compact = maxWidth < 340.dp || LocalDensity.current.fontScale > 1.25f
+            val summary = if (!state.isLoading && state.errorMessage == null) {
+                stringResource(
+                    if (state.isFiltering) R.string.note_matches else R.string.note_total,
+                    state.notes.size, stringResource(state.order.labelRes()),
+                )
+            } else null
+            Column(Modifier.padding(vertical = 10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!compact) {
+                        NotebookMark(Modifier.size(38.dp))
+                        Spacer(Modifier.width(12.dp))
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            stringResource(R.string.app_name),
+                            style = when {
+                                LocalDensity.current.fontScale > 1.75f -> MaterialTheme.typography.titleMedium
+                                compact -> MaterialTheme.typography.titleLarge
+                                else -> MaterialTheme.typography.headlineSmall
+                            },
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        if (!compact && summary != null) ListSummary(summary)
+                    }
+                    ListActions(state.order, onOrder, onOpenTrash, onOpenSettings, trashEnabled)
                 }
+                if (compact && summary != null) ListSummary(summary)
             }
-        },
-        actions = {
+        }
+    }
+}
+
+@Composable
+private fun ListSummary(summary: String) {
+    Text(
+        summary,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+@Composable
+private fun ListActions(
+    order: NoteOrder,
+    onOrder: (NoteOrder) -> Unit,
+    onOpenTrash: () -> Unit,
+    onOpenSettings: () -> Unit,
+    trashEnabled: Boolean,
+) {
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.primary,
+    ) {
+        Row {
             Box {
                 var expanded by remember { mutableStateOf(false) }
                 IconButton(onClick = { expanded = true }) {
@@ -410,7 +464,7 @@ private fun ListTopBar(
                         DropdownMenuItem(
                             text = { Text(stringResource(mode.labelRes())) },
                             trailingIcon = {
-                                if (state.order == mode) Icon(Icons.Filled.CheckCircle, stringResource(R.string.note_current_order))
+                                if (order == mode) Icon(Icons.Filled.CheckCircle, stringResource(R.string.note_current_order))
                             },
                             onClick = { expanded = false; onOrder(mode) },
                         )
@@ -434,13 +488,8 @@ private fun ListTopBar(
                     )
                 }
             }
-        },
-        colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.background,
-            titleContentColor = MaterialTheme.colorScheme.onBackground,
-            actionIconContentColor = MaterialTheme.colorScheme.primary,
-        ),
-    )
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -500,7 +549,8 @@ internal fun SearchField(
     testTag: String = NoteListTags.SEARCH,
 ) {
     val focus = LocalFocusManager.current
-    val borderColor = if (query.isEmpty()) {
+    var focused by remember { mutableStateOf(false) }
+    val borderColor = if (query.isEmpty() && !focused) {
         Color.Transparent
     } else {
         MaterialTheme.colorScheme.primary
@@ -511,12 +561,17 @@ internal fun SearchField(
         onValueChange = onQueryChange,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 6.dp)
             .border(1.dp, borderColor, MaterialTheme.shapes.medium)
+            .onFocusChanged { focused = it.hasFocus }
             .testTag(testTag),
         placeholder = {
             Text(
-                text = stringResource(R.string.note_list_search_hint),
+                text = stringResource(
+                    if (LocalDensity.current.fontScale > 1.5f) R.string.note_search_short
+                    else R.string.note_list_search_hint,
+                ),
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyMedium,
             )
         },
@@ -612,6 +667,8 @@ private fun SwipeableNoteRow(
 @Composable
 private fun NoteRow(
     entry: NoteWithTags,
+    order: NoteOrder,
+    query: String,
     selecting: Boolean,
     picked: Boolean,
     onClick: () -> Unit,
@@ -663,7 +720,7 @@ private fun NoteRow(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = note.title.ifBlank { stringResource(R.string.note_untitled) },
+                    text = highlighted(note.title.ifBlank { stringResource(R.string.note_untitled) }, query),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onBackground,
                     maxLines = 1,
@@ -671,10 +728,10 @@ private fun NoteRow(
                 )
                 // Truncated before the regexes run and cached per note version: the list shows two lines,
                 // so stripping Markdown out of a 500 KB body on every recomposition was pure waste.
-                val excerpt = remember(note.id, note.updatedAt) { plainExcerpt(note.content) }
+                val excerpt = remember(note.content) { plainExcerpt(note.content) }
                 if (excerpt.isNotBlank()) {
                     Text(
-                        text = excerpt,
+                        text = highlighted(excerpt, query),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
@@ -684,30 +741,52 @@ private fun NoteRow(
                 }
             }
         }
-        Row(
-            modifier = Modifier.padding(top = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = formatListTimestamp(note.updatedAt),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            TagLabelRow(tags = entry.tags.map { it.name })
+        val tags = entry.tags.map { it.name }
+        val date = formatListTimestamp(if (order == NoteOrder.UPDATED) note.updatedAt else note.createdAt)
+        if (LocalDensity.current.fontScale > 1.3f && tags.isNotEmpty()) {
+            TagLabelRow(tags, Modifier.fillMaxWidth().padding(top = 12.dp))
+            NoteDate(date, Modifier.padding(top = 6.dp))
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (tags.isEmpty()) Spacer(Modifier.weight(1f)) else TagLabelRow(tags, Modifier.weight(1f))
+                NoteDate(date)
+            }
         }
     }
 }
 
-/** One sentence plus a direct way into the editor (design.md §9): the empty screen is paper, not a poster. */
+@Composable
+private fun NoteDate(date: String, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(Icons.Outlined.Schedule, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            text = date,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
 @Composable
 private fun EmptyState(onCreateNote: () -> Unit) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.padding(horizontal = 40.dp),
+        modifier = Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 40.dp, vertical = 20.dp),
     ) {
+        NotebookMark(Modifier.padding(bottom = 20.dp).size(68.dp))
         Text(
             text = stringResource(R.string.note_list_empty_title),
+            textAlign = TextAlign.Center,
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -726,8 +805,10 @@ private fun EmptyState(onCreateNote: () -> Unit) {
 private fun NoMatches(onClear: () -> Unit) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.padding(horizontal = 40.dp),
+        modifier = Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 40.dp),
     ) {
+        Icon(Icons.Outlined.SearchOff, null, Modifier.padding(bottom = 12.dp).size(40.dp),
+            tint = MaterialTheme.colorScheme.primary)
         Text(
             text = stringResource(R.string.note_list_no_match),
             style = MaterialTheme.typography.titleMedium,
