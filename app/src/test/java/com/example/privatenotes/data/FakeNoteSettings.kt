@@ -10,6 +10,9 @@ class FakeNoteSettings(trashEnabled: Boolean = true) : NoteSettings {
     override val themeMode = MutableStateFlow(ThemeMode.SYSTEM)
     override fun setThemeMode(mode: ThemeMode) { themeMode.value = mode }
 
+    override val readingSize = MutableStateFlow(ReadingSize.NORMAL)
+    override fun setReadingSize(size: ReadingSize) { readingSize.value = size }
+
     override var listOrder = NoteOrder.UPDATED
 
     private val _trashEnabled = MutableStateFlow(trashEnabled)

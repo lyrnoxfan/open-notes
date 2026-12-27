@@ -35,26 +35,26 @@ import kotlin.math.roundToInt
  * code and rules. Markwon's own defaults (Roboto, 16sp, indigo links, grey code) are replaced
  * wholesale, otherwise the preview reads as a different app from the editor.
  *
- * The first line has to land on the same pixel as the editor's first line when the user toggles
- * preview, so the view carries the same half-leading above the first baseline that Compose puts
- * there and no other padding at all.
+ * Reading size scales text, code and line height together. Keep the same half-leading above
+ * the first baseline as Compose, with the reader supplying its own horizontal gutters.
  */
 @Composable
 fun MarkdownText(
     markdown: String,
     modifier: Modifier = Modifier,
     scrollable: Boolean = true,
+    textScale: Float = 1f,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val typography = MaterialTheme.typography
     val colors = MaterialTheme.colorScheme
 
-    val bodySp = typography.bodyLarge.fontSize
-    val lineHeightSp = typography.bodyLarge.lineHeight
+    val bodySp = typography.bodyLarge.fontSize * textScale
+    val lineHeightSp = typography.bodyLarge.lineHeight * textScale
     val bodyPx = with(density) { bodySp.toPx() }
     val lineHeightPx = with(density) { lineHeightSp.toPx() }
-    val codePx = with(density) { typography.bodyMedium.fontSize.toPx() }
+    val codePx = with(density) { (typography.bodyMedium.fontSize * textScale).toPx() }
     val blockMarginPx = with(density) { 12.dp.toPx() }.roundToInt()
     val quoteWidthPx = with(density) { 3.dp.toPx() }.roundToInt()
 

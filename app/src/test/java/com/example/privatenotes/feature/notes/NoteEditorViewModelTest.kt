@@ -2,6 +2,7 @@ package com.example.privatenotes.feature.notes
 
 import androidx.lifecycle.viewModelScope
 import com.example.privatenotes.data.FakeNoteSettings
+import com.example.privatenotes.data.ReadingSize
 import com.example.privatenotes.data.repository.FakeNoteRepository
 import com.example.privatenotes.data.repository.FakeTagRepository
 import com.example.privatenotes.data.repository.TimeSource
@@ -61,6 +62,22 @@ class NoteEditorViewModelTest {
             externalScope = backgroundScope,
             debounceMillis = debounceMillis,
         )
+    }
+
+    @Test
+    fun readingPreferencesDoNotEditTheNoteOrItsTimestamp() = runTest(mainDispatcher) {
+        val repository = FakeNoteRepository()
+        val id = repository.createNote("文章", "原文")
+        val settings = FakeNoteSettings()
+        val model = viewModel(repository, noteSettings = settings, noteId = id)
+        runCurrent()
+        val before = repository.notes.value.single()
+        model.togglePreview()
+        model.setReadingSize(ReadingSize.LARGE)
+        model.flush()
+        assertEquals(ReadingSize.LARGE, settings.readingSize.value)
+        assertEquals(SaveStatus.Saved(before.updatedAt), model.uiState.value.saveStatus)
+        assertEquals(before, repository.notes.value.single())
     }
 
     @Test

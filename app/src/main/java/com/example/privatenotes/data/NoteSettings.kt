@@ -15,6 +15,8 @@ enum class ThemeMode {
     }
 }
 
+enum class ReadingSize(val scale: Float) { SMALL(15f / 17f), NORMAL(1f), LARGE(20f / 17f) }
+
 enum class NoteOrder { UPDATED, CREATED, OLDEST }
 
 /**
@@ -28,6 +30,9 @@ interface NoteSettings {
 
     val themeMode: StateFlow<ThemeMode>
     fun setThemeMode(mode: ThemeMode)
+
+    val readingSize: StateFlow<ReadingSize>
+    fun setReadingSize(size: ReadingSize)
 
     var listOrder: NoteOrder
 
@@ -58,6 +63,18 @@ class SharedPreferencesNoteSettings(context: Context) : NoteSettings {
         _themeMode.value = mode
     }
 
+    private val _readingSize = MutableStateFlow(
+        prefs.getString(KEY_READING_SIZE, null).let { saved ->
+            ReadingSize.entries.firstOrNull { it.name == saved } ?: ReadingSize.NORMAL
+        },
+    )
+    override val readingSize = _readingSize.asStateFlow()
+
+    override fun setReadingSize(size: ReadingSize) {
+        prefs.edit().putString(KEY_READING_SIZE, size.name).apply()
+        _readingSize.value = size
+    }
+
     override var listOrder: NoteOrder
         get() {
             val saved = prefs.getString(KEY_LIST_ORDER, null)
@@ -85,6 +102,7 @@ class SharedPreferencesNoteSettings(context: Context) : NoteSettings {
         const val DEFAULT_TRASH_ENABLED = true
 
         private const val KEY_TRASH_ENABLED = "trash_enabled"
+        private const val KEY_READING_SIZE = "reading_size"
         private const val KEY_THEME = "theme"
         private const val KEY_LIST_ORDER = "list_order"
     }

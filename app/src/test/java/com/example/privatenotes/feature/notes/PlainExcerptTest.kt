@@ -14,6 +14,16 @@ import org.junit.Test
 class PlainExcerptTest {
 
     @Test
+    fun searchPreviewShowsLaterMatchesWithoutSplittingEmojiOrDisplayingAttachmentIds() {
+        val source = "前文".repeat(400) + InlineMediaSyntax.reference("test-secret-id") +
+            "🌻1234567**OpenNotes** 后文"
+        val preview = plainExcerpt(source, " opennotes ")
+        assertEquals("…🌻1234567OpenNotes 后文", preview)
+        assertEquals("开头正文", plainExcerpt("开头正文", "正文"))
+        assertEquals("前文".repeat(150), plainExcerpt(source, "没有匹配"))
+    }
+
+    @Test
     fun stripsMarkdownPunctuation() {
         assertEquals("标题 正文", plainExcerpt("**标题** `正文`"))
         // List markers stay: the existing punctuation set never included "-" and this change does

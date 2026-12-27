@@ -7,6 +7,7 @@ from pathlib import Path
 
 NAMES = (
     'list-light', 'list-dark', 'list-large-narrow',
+    'empty-light', 'empty-large-narrow', 'search-light', 'search-dark',
     'editor-light', 'editor-dark', 'editor-large-narrow',
     'settings-light', 'settings-dark', 'settings-large-narrow',
     'tags-light', 'tags-dark', 'tags-large-narrow',

@@ -60,15 +60,17 @@ internal fun InlineMediaPreview(
     imagePreview: suspend (NoteMediaEntity) -> Bitmap,
     videoSource: suspend (NoteMediaEntity) -> MediaDataSource,
     onRemove: (NoteMediaEntity) -> Unit,
+    textScale: Float,
     header: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val byId = remember(media) { media.associateBy { it.id } }
+    val parts = remember(body) { InlineMediaSyntax.split(body) }
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
         item(key = "heading") { header() }
-        itemsIndexed(InlineMediaSyntax.split(body)) { index, part ->
+        itemsIndexed(parts) { _, part ->
             part.text?.takeIf { it.isNotBlank() }?.let { text ->
-                MarkdownText(text, Modifier.fillMaxWidth(), scrollable = false)
+                MarkdownText(text, Modifier.fillMaxWidth(), scrollable = false, textScale = textScale)
             }
             part.mediaId?.let { id ->
                 val item = byId[id]

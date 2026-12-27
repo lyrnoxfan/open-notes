@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.privatenotes.data.NoteSettings
+import com.example.privatenotes.data.ReadingSize
 import com.example.privatenotes.data.local.TagEntity
 import com.example.privatenotes.data.repository.NoteRepository
 import com.example.privatenotes.data.repository.TagRepository
@@ -109,6 +110,9 @@ class NoteEditorViewModel(
     private val mediaRepository: com.example.privatenotes.data.media.MediaRepository? = null,
 ) : ViewModel() {
 
+    val readingSize = noteSettings.readingSize
+    fun setReadingSize(size: ReadingSize) = noteSettings.setReadingSize(size)
+
     private val _uiState = MutableStateFlow(
         NoteEditorUiState(
             noteId = existingNoteId,
@@ -139,7 +143,10 @@ class NoteEditorViewModel(
                 if (note == null) {
                     _uiState.update { it.copy(isLoaded = true, loadError = LOAD_ERROR) }
                 } else {
-                    _uiState.update { it.copy(title = note.title, content = note.content, isLoaded = true) }
+                    _uiState.update {
+                        it.copy(title = note.title, content = note.content, isLoaded = true,
+                            saveStatus = SaveStatus.Saved(note.updatedAt))
+                    }
                 }
             }
         }

@@ -3,13 +3,12 @@ package com.example.privatenotes.feature.notes
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.style.TextAlign
+import com.example.privatenotes.ui.components.EmptyPage
+import com.example.privatenotes.ui.components.NoteOutlinedButton
 import com.example.privatenotes.ui.components.NotebookMark
 import com.example.privatenotes.ui.components.ReadingColumn
 import androidx.compose.material.icons.automirrored.outlined.Sort
@@ -30,7 +29,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -207,6 +205,7 @@ internal fun NoteListContent(
     modifier: Modifier = Modifier,
     onOrder: (NoteOrder) -> Unit = {},
 ) {
+    val showFirstNoteAction = !state.isLoading && state.notes.isEmpty() && !state.isFiltering && state.errorMessage == null
     var confirmPermanentDelete by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = state.isSelecting || state.isFiltering) {
         if (state.isSelecting) onClearSelection() else onClearFilters()
@@ -259,7 +258,7 @@ internal fun NoteListContent(
             }
         },
         floatingActionButton = {
-            if (!state.isSelecting && state.errorMessage == null) FloatingActionButton(
+            if (!showFirstNoteAction && !state.isSelecting && state.errorMessage == null) FloatingActionButton(
                 onClick = onCreateNote,
                 modifier = Modifier.testTag(NoteListTags.CREATE),
                 shape = MaterialTheme.shapes.large,
@@ -727,9 +726,8 @@ private fun NoteRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                // Truncated before the regexes run and cached per note version: the list shows two lines,
-                // so stripping Markdown out of a 500 KB body on every recomposition was pure waste.
-                val excerpt = remember(note.content) { plainExcerpt(note.content) }
+                // The repository projects a bounded preview. Recompute its window only for a new query or body.
+                val excerpt = remember(note.content, query) { plainExcerpt(note.content, query) }
                 if (excerpt.isNotBlank()) {
                     Text(
                         text = highlighted(excerpt, query),
@@ -780,23 +778,12 @@ private fun NoteDate(date: String, modifier: Modifier = Modifier) {
 
 @Composable
 private fun EmptyState(onCreateNote: () -> Unit) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 40.dp, vertical = 20.dp),
+    EmptyPage(
+        badge = Icons.Outlined.EditNote,
+        title = stringResource(R.string.note_list_empty_title),
+        detail = stringResource(R.string.note_list_empty_hint),
     ) {
-        NotebookMark(Modifier.padding(bottom = 20.dp).size(68.dp))
-        Text(
-            text = stringResource(R.string.note_list_empty_title),
-            textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Button(
-            onClick = onCreateNote,
-            modifier = Modifier
-                .padding(top = 20.dp)
-                .heightIn(min = 48.dp),
-        ) {
+        Button(onClick = onCreateNote, modifier = Modifier.testTag(NoteListTags.CREATE)) {
             Text(stringResource(R.string.note_list_empty_action))
         }
     }
@@ -804,20 +791,13 @@ private fun EmptyState(onCreateNote: () -> Unit) {
 
 @Composable
 private fun NoMatches(onClear: () -> Unit) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 40.dp),
+    EmptyPage(
+        badge = Icons.Outlined.SearchOff,
+        title = stringResource(R.string.note_list_no_match),
+        detail = stringResource(R.string.note_list_no_match_hint),
+        modifier = Modifier.padding(bottom = 80.dp),
     ) {
-        Icon(Icons.Outlined.SearchOff, null, Modifier.padding(bottom = 12.dp).size(40.dp),
-            tint = MaterialTheme.colorScheme.primary)
-        Text(
-            text = stringResource(R.string.note_list_no_match),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onBackground,
-        )
-        TextButton(onClick = onClear, modifier = Modifier.padding(top = 4.dp)) {
-            Text(stringResource(R.string.note_list_clear_filter))
-        }
+        NoteOutlinedButton(onClick = onClear) { Text(stringResource(R.string.note_list_clear_filter)) }
     }
 }
 
@@ -858,20 +838,26 @@ object NoteListTags {
     const val SETTINGS = "note_list_settings"
 }
 
-/**
- * Excerpt without Markdown punctuation, so the list reads as text rather than source (§4.3).
- *
- * The fence stripping runs first (it needs the original text to find a fence), then the string is
- * cut to [EXCERPT_CHARS] before the punctuation regexes and the whitespace collapse. A 500 KB note
- * used to be scanned in full, three times, to produce two visible lines.
- */
-internal fun plainExcerpt(markdown: String): String =
-    InlineMediaSyntax.split(markdown).joinToString(" ") { it.text.orEmpty() }
+/** Match within the bounded list projection, without reading a whole note for a row. */
+internal fun plainExcerpt(markdown: String, query: String = ""): String {
+    val term = query.trim()
+    val visible = InlineMediaSyntax.split(markdown).joinToString(" ") { it.text.orEmpty() }
         .replace(CODE_FENCE, " ")
-        .take(EXCERPT_CHARS)
+        .take(if (term.isEmpty()) EXCERPT_CHARS else 2048)
         .replace(MARKDOWN_PUNCTUATION, "")
         .replace(WHITESPACE_RUN, " ")
         .trim()
+    val match = if (term.isEmpty()) -1 else visible.indexOf(term, ignoreCase = true)
+    // Keep the first match near the start of the two-line snippet. Count code points so a
+    // boundary just after an emoji cannot leave a lone surrogate in the preview.
+    val start = if (match > 0 && visible.codePointCount(0, match) > 8) {
+        visible.offsetByCodePoints(match, -8)
+    } else 0
+    val prefix = if (start > 0) "…" else ""
+    var end = minOf(visible.length, start + EXCERPT_CHARS - prefix.length)
+    if (end > start && visible[end - 1].isHighSurrogate()) end--
+    return prefix + visible.substring(start, end)
+}
 
 /** Two lines at 15sp are about 120 characters; 300 covers a wide screen. */
 internal const val EXCERPT_CHARS = 300

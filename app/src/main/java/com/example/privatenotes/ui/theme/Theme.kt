@@ -9,6 +9,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
+// Background and ink for highlighted matches.
+internal val lightHighlight = Color(0xFFFFE2A3) to Color(0xFF553500)
+internal val darkHighlight = Color(0xFF654B1D) to Color(0xFFFFEAC1)
+internal val LocalSearchHighlight = staticCompositionLocalOf { lightHighlight }
+
 /** Separate sage action fills from the darker accessible link green. */
 val LocalAttentionColor = staticCompositionLocalOf { DesignTokens.Light.attention }
 val LocalActionColors = staticCompositionLocalOf { DesignTokens.Light.action to DesignTokens.Light.onAction }
@@ -108,6 +113,7 @@ fun PrivateNotesTheme(
 ) {
     val tokens = if (darkTheme) DesignTokens.Dark else DesignTokens.Light
     CompositionLocalProvider(
+        LocalSearchHighlight provides (if (darkTheme) darkHighlight else lightHighlight),
         LocalActionColors provides (tokens.action to tokens.onAction),
         LocalAttentionColor provides tokens.attention,
     ) {

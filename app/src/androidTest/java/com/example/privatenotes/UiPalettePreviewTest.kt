@@ -58,6 +58,10 @@ class UiPalettePreviewTest {
     @Test fun lockLight() = renderLock(false)
     @Test fun lockDark() = renderLock(true)
     @Test fun settingsLargeNarrow() = renderSettings(false, true)
+    @Test fun emptyLight() = renderList(false, empty = true)
+    @Test fun emptyLargeNarrow() = renderList(false, largeNarrow = true, empty = true)
+    @Test fun searchLight() = renderList(false, query = "时间")
+    @Test fun searchDark() = renderList(true, query = "时间")
     @Test fun listLight() = renderList(false)
     @Test fun listDark() = renderList(true)
     @Test fun editorLight() = renderEditor(false)
@@ -79,11 +83,16 @@ class UiPalettePreviewTest {
         }
     }
 
-    private fun renderList(dark: Boolean, largeNarrow: Boolean = false) {
+    private fun renderList(
+        dark: Boolean,
+        largeNarrow: Boolean = false,
+        empty: Boolean = false,
+        query: String = "",
+    ) {
         val tags = listOf("日常", "灵感", "读书", "旅行", "工作").map { TagEntity(it, it, 0, 0) }
         val notes = listOf(
             "慢慢记录，认真生活" to "留一点时间给自己，也给那些值得记住的小事。",
-            "周末的散步计划" to "沿着河边走走，带一本书，找一家安静的小店。",
+            "周末的散步计划" to "沿着河边走走，带一本书，找一家安静的小店。下午没什么安排，剩下的时间可以去旧书店看看。",
             "一些新的想法" to "不急着整理，先把这一刻的灵感写下来。",
         ).mapIndexed { index, (title, content) ->
             NoteWithTags(
@@ -94,7 +103,11 @@ class UiPalettePreviewTest {
         compose.setContent {
             PreviewHost(dark, largeNarrow) {
                 NoteListContent(
-                    state = NoteListUiState(notes = notes, tags = tags, isLoading = false),
+                    state = NoteListUiState(
+                        notes = if (empty) emptyList() else notes.filter { it.note.content.contains(query) },
+                        tags = if (empty) emptyList() else tags,
+                        query = query, isLoading = false,
+                    ),
                     snackbarHostState = SnackbarHostState(),
                     onCreateNote = {}, onOpenNote = {}, onOpenTrash = {}, onOpenSettings = {},
                     onQueryChange = {}, onTagSelected = {}, onClearFilters = {}, onDeleteNote = {},
@@ -104,7 +117,12 @@ class UiPalettePreviewTest {
             }
         }
         compose.onNodeWithTag(NoteListTags.CREATE).assertHeightIsAtLeast(48.dp)
-        save("list", dark, largeNarrow)
+        val screen = when {
+            empty -> "empty"
+            query.isNotEmpty() -> "search"
+            else -> "list"
+        }
+        save(screen, dark, largeNarrow)
     }
 
     private fun renderEditor(dark: Boolean, largeNarrow: Boolean = false) {

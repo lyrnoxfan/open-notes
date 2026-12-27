@@ -5,6 +5,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.material.icons.outlined.Schedule
@@ -93,6 +95,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.privatenotes.R
+import com.example.privatenotes.data.ReadingSize
 import com.example.privatenotes.data.repository.TagRepository
 import com.example.privatenotes.ui.components.ContentMaxWidth
 import com.example.privatenotes.ui.theme.tagColors
@@ -112,10 +115,8 @@ internal fun rememberMediaInsertionOffset(initial: Int): MutableIntState =
  * Edit and preview share one string held by the ViewModel, so switching between them can neither
  * lose text nor lose uncommitted input; the caret lives here and survives the switch (§7.2).
  *
- * Both modes are laid out by the same column, with the same 24dp gutters and the same fonts, so
- * the first line of the note stays where it was when the preview is toggled. The previous version
- * had a Material `TextField` (which carries about 16dp of internal horizontal padding) next to a
- * `TextView` with none, and the text jumped sideways on every toggle.
+ * Both modes share the same horizontal gutters. The reading size is applied only to the
+ * preview, so changing it leaves the editable buffer and cursor geometry alone.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -126,6 +127,7 @@ fun NoteEditorScreen(
     appLock: com.example.privatenotes.security.AppLock? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val readingSize by viewModel.readingSize.collectAsStateWithLifecycle()
     val insertionOffset = rememberMediaInsertionOffset(state.content.length)
     val imagePicker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
@@ -143,6 +145,8 @@ fun NoteEditorScreen(
 
     EditorContent(
         state = state,
+        readingSize = readingSize,
+        onReadingSizeChange = viewModel::setReadingSize,
         onTitleChange = viewModel::onTitleChange,
         onContentChange = viewModel::onContentChange,
         onTogglePreview = viewModel::togglePreview,
@@ -192,6 +196,8 @@ internal fun EditorContent(
     onRemoveTag: (EditorTag) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    readingSize: ReadingSize = ReadingSize.NORMAL,
+    onReadingSizeChange: (ReadingSize) -> Unit = {},
     onFlush: () -> Unit = {},
     onHistory: (Boolean) -> EditorHistory.Result? = { null },
     mediaContent: @Composable (String, Int) -> Unit = { _, _ -> },
@@ -349,7 +355,9 @@ internal fun EditorContent(
                     }
                 },
                 actions = {
-                    if (!state.isPreview) Surface(
+                    if (state.isPreview) {
+                        ReadingSizeMenu(readingSize, onReadingSizeChange)
+                    } else Surface(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -467,7 +475,8 @@ internal fun EditorContent(
                         if (preview) {
                             InlineMediaPreview(
                                 body = state.content,
-                                header = { ReadingHeader(state.title, state.tags) },
+                                textScale = readingSize.scale,
+                                header = { ReadingHeader(state.title, state.tags, state.saveStatus) },
                                 media = state.media,
                                 imagePreview = viewModelMediaImagePreview,
                                 videoSource = viewModelMediaVideoSource,
@@ -631,27 +640,43 @@ private fun EditorBody(state: TextFieldState, onFocusChanged: (Boolean) -> Unit,
 }
 
 /** Scroll the heading with the article so long titles never displace the whole body. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ReadingHeader(title: String, tags: List<EditorTag>) {
-    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+private fun ReadingHeader(title: String, tags: List<EditorTag>, status: SaveStatus) {
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Icon(Icons.AutoMirrored.Outlined.MenuBook, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-            Text(stringResource(R.string.editor_reading), style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(Icons.AutoMirrored.Outlined.MenuBook, null, Modifier.size(18.dp), tint = colors.primary)
+                Text(stringResource(R.string.editor_reading), style = MaterialTheme.typography.labelMedium,
+                    color = colors.primary)
+            }
+            if (status is SaveStatus.Saved) {
+                Text(stringResource(R.string.reader_updated, formatListTimestamp(status.atMillis)),
+                    style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+            }
         }
         if (title.isNotBlank()) {
-            Text(title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(top = 12.dp))
+            Text(title, style = MaterialTheme.typography.headlineLarge, modifier = Modifier.padding(top = 12.dp))
         }
         if (tags.isNotEmpty()) {
-            Text(tags.joinToString("   ") { "#${it.name}" },
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(top = 8.dp))
+            FlowRow(
+                modifier = Modifier.padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                tags.forEach { tag ->
+                    val tint = tagColors(tag.name)
+                    Text("#${tag.name}", style = MaterialTheme.typography.labelMedium, color = tint.ink,
+                        modifier = Modifier.background(tint.surface, MaterialTheme.shapes.small)
+                            .padding(horizontal = 10.dp, vertical = 4.dp))
+                }
+            }
         }
-        HorizontalDivider(Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+        HorizontalDivider(Modifier.padding(vertical = 20.dp), color = colors.outlineVariant)
     }
 }
 

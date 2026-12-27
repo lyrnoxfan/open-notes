@@ -60,6 +60,7 @@ import com.example.privatenotes.data.local.TagUsage
 import com.example.privatenotes.data.repository.TagRepository
 import com.example.privatenotes.feature.notes.SearchField
 import com.example.privatenotes.feature.notes.highlighted
+import com.example.privatenotes.ui.components.EmptyPage
 import com.example.privatenotes.ui.components.readingWidth
 import com.example.privatenotes.ui.theme.tagColors
 
@@ -204,11 +205,10 @@ internal fun TagManagementContent(
                     modifier = Modifier.padding(32.dp),
                 )
 
-                state.tags.isEmpty() -> Text(
-                    text = stringResource(R.string.tag_empty),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 40.dp),
+                state.tags.isEmpty() -> EmptyPage(
+                    badge = Icons.Outlined.Tag,
+                    title = stringResource(R.string.tag_empty),
+                    detail = stringResource(R.string.tag_empty_hint),
                 )
 
                 else -> Column(Modifier.readingWidth().fillMaxHeight()) {

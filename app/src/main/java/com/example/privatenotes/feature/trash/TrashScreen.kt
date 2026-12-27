@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -46,6 +48,8 @@ import com.example.privatenotes.data.repository.NoteRepository
 import com.example.privatenotes.feature.notes.SearchField
 import com.example.privatenotes.feature.notes.plainExcerpt
 import com.example.privatenotes.feature.notes.highlighted
+import com.example.privatenotes.ui.components.EmptyPage
+import com.example.privatenotes.ui.components.NoteOutlinedButton
 import com.example.privatenotes.ui.components.readingWidth
 import java.time.Instant
 import java.time.ZoneId
@@ -206,11 +210,19 @@ internal fun TrashContent(
                             color = MaterialTheme.colorScheme.error,
                             modifier = Modifier.padding(32.dp),
                         )
-                        notes.isEmpty() -> Text(
-                            text = stringResource(if (query.isBlank()) R.string.trash_empty_title else R.string.trash_no_results),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 40.dp),
+                        notes.isEmpty() && query.isNotBlank() -> EmptyPage(
+                            badge = Icons.Outlined.SearchOff,
+                            title = stringResource(R.string.trash_no_results),
+                            detail = stringResource(R.string.trash_no_results_hint),
+                        ) {
+                            NoteOutlinedButton(onClick = { onQueryChange("") }) {
+                                Text(stringResource(R.string.note_list_clear_search))
+                            }
+                        }
+                        notes.isEmpty() -> EmptyPage(
+                            badge = Icons.Outlined.DeleteOutline,
+                            title = stringResource(R.string.trash_empty_title),
+                            detail = stringResource(R.string.trash_empty_hint),
                         )
                         else -> LazyColumn(
                             modifier = Modifier.fillMaxSize(),
@@ -275,7 +287,7 @@ private fun TrashRow(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        val excerpt = remember(note.content) { plainExcerpt(note.content) }
+        val excerpt = remember(note.content, query) { plainExcerpt(note.content, query) }
         if (excerpt.isNotBlank()) {
             Text(
                 text = highlighted(excerpt, query),

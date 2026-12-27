@@ -1,7 +1,7 @@
 package com.example.privatenotes.feature.notes
 
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import com.example.privatenotes.ui.theme.LocalSearchHighlight
 import androidx.compose.runtime.remember
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -10,9 +10,9 @@ import androidx.compose.ui.text.buildAnnotatedString
 /** Highlight only the displayed text. Never modify a note or parse a search as a pattern. */
 @Composable
 internal fun highlighted(text: String, query: String): AnnotatedString {
-    val colors = MaterialTheme.colorScheme
-    return remember(text, query, colors.primary, colors.onPrimary) {
-        highlightMatches(text, query.trim(), SpanStyle(color = colors.onPrimary, background = colors.primary))
+    val (paper, ink) = LocalSearchHighlight.current
+    return remember(text, query, paper, ink) {
+        highlightMatches(text, query.trim(), SpanStyle(color = ink, background = paper))
     }
 }
 
