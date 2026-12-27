@@ -494,7 +494,11 @@ private fun SelectionTopBar(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
+internal fun SearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    testTag: String = NoteListTags.SEARCH,
+) {
     val focus = LocalFocusManager.current
     val borderColor = if (query.isEmpty()) {
         Color.Transparent
@@ -509,7 +513,7 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
             .fillMaxWidth()
             .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp)
             .border(1.dp, borderColor, MaterialTheme.shapes.medium)
-            .testTag(NoteListTags.SEARCH),
+            .testTag(testTag),
         placeholder = {
             Text(
                 text = stringResource(R.string.note_list_search_hint),

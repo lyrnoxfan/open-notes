@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -22,6 +21,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -34,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -41,6 +43,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.privatenotes.R
 import com.example.privatenotes.data.local.NoteEntity
 import com.example.privatenotes.data.repository.NoteRepository
+import com.example.privatenotes.feature.notes.SearchField
+import com.example.privatenotes.feature.notes.plainExcerpt
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -58,14 +62,23 @@ fun TrashScreen(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    var pendingDeletion by remember { mutableStateOf<NoteEntity?>(null) }
+    val query by viewModel.query.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    LaunchedEffect(viewModel) {
+        viewModel.notices.collect { snackbar.showSnackbar(context.getString(it)) }
+    }
 
     LaunchedEffect(Unit) { viewModel.purgeExpired() }
 
     TrashContent(
         notes = state.notes,
-        isLoading = state.isLoading,
-        errorMessage = state.errorMessage,
+        query = query,
+        onQueryChange = viewModel::search,
+        onRestoreAll = viewModel::restoreAll,
+        snackbar = snackbar,
+        isLoading = state.isLoading || query != state.query,
+        errorMessage = if (state.loadFailed) stringResource(R.string.trash_load_failed) else null,
         onRestore = viewModel::restore,
         onDeleteForever = viewModel::permanentlyDelete,
         onBack = onBack,
@@ -77,7 +90,7 @@ fun TrashScreen(
  * The trash as a pure function of its state, so the three branches can be previewed without a
  * database.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun TrashContent(
     notes: List<NoteEntity>,
@@ -85,16 +98,49 @@ internal fun TrashContent(
     errorMessage: String?,
     onRestore: (String) -> Unit,
     onDeleteForever: (String) -> Unit,
+    query: String = "",
+    onQueryChange: (String) -> Unit = {},
+    onRestoreAll: (List<String>) -> Unit = {},
+    snackbar: SnackbarHostState = remember { SnackbarHostState() },
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var pendingDeletion by remember { mutableStateOf<NoteEntity?>(null) }
+    var pendingDeletion by remember(notes, query) { mutableStateOf<NoteEntity?>(null) }
+
+    var restoreIds by remember(notes, query) { mutableStateOf<List<String>?>(null) }
+    restoreIds?.let { ids ->
+        AlertDialog(
+            onDismissRequest = { restoreIds = null },
+            title = { Text(stringResource(R.string.trash_restore_confirm, ids.size)) },
+            text = { Text(stringResource(R.string.trash_restore_hint)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    restoreIds = null
+                    onRestoreAll(ids)
+                }) { Text(stringResource(R.string.trash_restore)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { restoreIds = null }) { Text(stringResource(R.string.trash_cancel)) }
+            },
+        )
+    }
 
     pendingDeletion?.let { note ->
         AlertDialog(
             onDismissRequest = { pendingDeletion = null },
             title = { Text(stringResource(R.string.trash_confirm_title)) },
-            text = { Text(stringResource(R.string.trash_confirm_body)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = note.title.ifBlank { plainExcerpt(note.content) }
+                            .ifBlank { stringResource(R.string.note_untitled) },
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(stringResource(R.string.trash_confirm_body))
+                }
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -118,6 +164,7 @@ internal fun TrashContent(
 
     Scaffold(
         modifier = modifier,
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 navigationIcon = {
@@ -145,37 +192,54 @@ internal fun TrashContent(
         },
         containerColor = MaterialTheme.colorScheme.background,
     ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            contentAlignment = Alignment.Center,
-        ) {
-            when {
-                isLoading -> CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                errorMessage != null -> Text(
-                    text = errorMessage!!,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(32.dp),
-                )
-                // One sentence, like the empty note list (design.md §9).
-                notes.isEmpty() -> Text(
-                    text = stringResource(R.string.trash_empty_title),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 40.dp),
-                )
-                else -> LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(vertical = 8.dp),
-                ) {
-                    items(notes, key = { it.id }) { note ->
-                        TrashRow(
-                            note = note,
-                            onRestore = { onRestore(note.id) },
-                            onDeleteForever = { pendingDeletion = note },
-                        )
+        Column(Modifier.fillMaxSize().padding(innerPadding)) {
+            SearchField(query, onQueryChange, testTag = "trash_search")
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                when {
+                    isLoading -> CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                    errorMessage != null -> Text(
+                        text = errorMessage,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(32.dp),
+                    )
+                    notes.isEmpty() -> Text(
+                        text = stringResource(if (query.isBlank()) R.string.trash_empty_title else R.string.trash_no_results),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 40.dp),
+                    )
+                    else -> LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(vertical = 8.dp),
+                    ) {
+                        item {
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.trash_count, notes.size),
+                                    modifier = Modifier.padding(vertical = 14.dp),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                if (notes.size > 1) {
+                                    TextButton(onClick = { restoreIds = notes.map { it.id } }) {
+                                        Text(stringResource(
+                                            if (query.isBlank()) R.string.trash_restore_all else R.string.trash_restore_results,
+                                        ))
+                                    }
+                                }
+                            }
+                        }
+                        items(notes, key = { it.id }) { note ->
+                            TrashRow(
+                                note = note,
+                                onRestore = { onRestore(note.id) },
+                                onDeleteForever = { pendingDeletion = note },
+                            )
+                        }
                     }
                 }
             }
@@ -205,17 +269,41 @@ private fun TrashRow(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Text(
-            text = stringResource(R.string.trash_deleted_at, formatTimestamp(deletedAt)) + "　" +
-                if (remainingDays <= 0) {
-                    stringResource(R.string.trash_cleanup_today)
-                } else {
-                    stringResource(R.string.trash_remaining_days, remainingDays)
-                },
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 6.dp),
-        )
+        val excerpt = remember(note.content) { plainExcerpt(note.content) }
+        if (excerpt.isNotBlank()) {
+            Text(
+                text = excerpt,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+        }
+        FlowRow(
+            modifier = Modifier.padding(top = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            val urgent = remainingDays <= 3
+            val colors = MaterialTheme.colorScheme
+            Text(
+                text = if (remainingDays <= 0) stringResource(R.string.trash_cleanup_today)
+                    else stringResource(R.string.trash_remaining_days, remainingDays),
+                style = MaterialTheme.typography.labelSmall,
+                color = if (urgent) colors.onErrorContainer else colors.onPrimaryContainer,
+                modifier = Modifier.background(
+                    if (urgent) colors.errorContainer else colors.primaryContainer,
+                    MaterialTheme.shapes.small,
+                ).padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+            Text(
+                text = stringResource(R.string.trash_deleted_at, formatTimestamp(deletedAt)),
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 4.dp),
+            )
+        }
         FlowRow(
             modifier = Modifier.padding(top = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),

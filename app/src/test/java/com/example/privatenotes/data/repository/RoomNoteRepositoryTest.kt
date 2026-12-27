@@ -52,6 +52,27 @@ class RoomNoteRepositoryTest {
     }
 
     @Test
+    fun `trash searches full text literally and restores only matching rows`() = runBlocking {
+        val term = "会议%_\\"
+        val longBody = "字".repeat(5000) + term
+        val first = repository.createNote("", longBody)
+        val second = repository.createNote(term, "正文")
+        val other = repository.createNote("会议123\\", "")
+        val active = repository.createNote(term, "")
+        repository.moveToTrashAll(listOf(first, other))
+        clock += 10
+        repository.moveToTrash(second)
+
+        val results = repository.observeTrashPreviews(" $term ").first()
+        assertEquals(listOf(second, first), results.map { it.id })
+        assertEquals(longBody.take(2048), results.last().content)
+        assertEquals(2, repository.restoreFromTrashAll(results.map { it.id }))
+        assertEquals(longBody, repository.findById(first)!!.content)
+        assertEquals(listOf(other), repository.observeTrashPreviews("").first().map { it.id })
+        assertNull(repository.findById(active)!!.deletedAt)
+    }
+
+    @Test
     fun `a new note is stamped with creation and update time`() = runBlocking {
         val id = repository.createNote("t", "c")
 

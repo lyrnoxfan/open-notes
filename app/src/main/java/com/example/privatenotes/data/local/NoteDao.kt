@@ -88,6 +88,17 @@ interface NoteDao {
     @Query("SELECT * FROM notes WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC")
     fun observeTrash(): Flow<List<NoteEntity>>
 
+    @Query("""
+        SELECT id, title, substr(content, 1, 2048) AS content, createdAt, updatedAt, deletedAt
+        FROM notes WHERE deletedAt IS NOT NULL
+          AND (:term = '' OR title LIKE '%' || :term || '%' ESCAPE '\' OR content LIKE '%' || :term || '%' ESCAPE '\')
+        ORDER BY deletedAt DESC, id ASC
+    """)
+    fun observeTrashPreviews(term: String): Flow<List<NoteEntity>>
+
+    @Query("SELECT id, updatedAt, deletedAt FROM notes WHERE id = :id")
+    suspend fun findStamp(id: String): NoteStamp?
+
     @Query("SELECT id, updatedAt, deletedAt FROM notes WHERE deletedAt IS NOT NULL AND deletedAt <= :cutoff")
     suspend fun findExpiredTrash(cutoff: Long): List<NoteStamp>
 

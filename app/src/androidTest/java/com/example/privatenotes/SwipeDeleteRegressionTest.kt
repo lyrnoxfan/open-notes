@@ -128,6 +128,29 @@ class SwipeDeleteRegressionTest {
         compose.onNodeWithTag(EditorTags.CONTENT).assertExists()
         container.noteSettings.setTrashEnabled(true)
     }
+    @Test fun trashSearchRestoresOnlyConfirmedMatches() {
+        val first = seed("杭州行程")
+        val second = seed("", "杭州会议")
+        val other = seed("上海行程")
+        runBlocking { repo.moveToTrashAll(listOf(first, second, other)) }
+        ready(seed("保留在首页"))
+        compose.onNodeWithTag(NoteListTags.TRASH).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("trash_search").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("trash_search").performTextInput("杭州")
+        val action = compose.activity.getString(R.string.trash_restore_results)
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(action).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(action).performClick()
+        compose.onNodeWithText(compose.activity.getString(R.string.trash_restore_confirm, 2)).assertExists()
+        compose.onNodeWithText(compose.activity.getString(R.string.trash_cancel)).performClick()
+        assertNotNull(runBlocking { repo.findById(first)!!.deletedAt })
+        compose.onNodeWithText(action).performClick()
+        compose.onNode(hasText(compose.activity.getString(R.string.trash_restore)) and hasAnyAncestor(isDialog())).performClick()
+        compose.waitUntil(10_000) {
+            runBlocking { repo.findById(first)!!.deletedAt == null && repo.findById(second)!!.deletedAt == null }
+        }
+        assertNotNull(runBlocking { repo.findById(other)!!.deletedAt })
+    }
+
     @Test fun trashRestoreAndConfirmedPermanentDeletePreserveSharedTag() {
         val one = seed("回收站生命周期")
         val two = seed("共用标签的其他文章")

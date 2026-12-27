@@ -18,6 +18,9 @@ interface NoteRepository {
 
     fun observeTrash(): Flow<List<NoteEntity>>
 
+    /** Searches full trashed bodies, returning only excerpts for display. */
+    fun observeTrashPreviews(term: String): Flow<List<NoteEntity>>
+
     /**
      * Notes for the list, with tags attached.
      *

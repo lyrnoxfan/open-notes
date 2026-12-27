@@ -35,6 +35,10 @@ class FakeNoteRepository : NoteRepository {
 
     override fun observeTrash(): Flow<List<NoteEntity>> = notes.map { rows -> rows.filter { it.deletedAt != null } }
 
+    override fun observeTrashPreviews(term: String) = observeTrash().map { rows ->
+        rows.filter { it.title.contains(term, true) || it.content.contains(term, true) }
+    }
+
     override fun observeNotes(term: String, tagId: String?): Flow<List<NoteWithTags>> =
         observeActiveNotes().map { list -> list.map { NoteWithTags(it, emptyList()) } }
 

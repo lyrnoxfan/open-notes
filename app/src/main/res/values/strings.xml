@@ -63,6 +63,18 @@
 
 
     <!-- 回收站 -->
+    <string name="trash_load_failed">无法读取回收站，请稍后重试</string>
+    <string name="trash_restore_failed">恢复失败，请重试</string>
+    <string name="trash_delete_failed">永久删除失败，请重试</string>
+    <string name="trash_cleanup_failed">过期笔记清理失败，请稍后重新进入回收站</string>
+    <string name="trash_restored">已恢复到笔记列表</string>
+    <string name="trash_changed">部分笔记状态已变更，请核对笔记列表</string>
+    <string name="trash_no_results">回收站里没有匹配的笔记</string>
+    <string name="trash_count">共 %1$d 篇笔记</string>
+    <string name="trash_restore_all">全部恢复</string>
+    <string name="trash_restore_results">恢复搜索结果</string>
+    <string name="trash_restore_confirm">恢复这 %1$d 篇笔记？</string>
+    <string name="trash_restore_hint">这些笔记会回到笔记列表，原有标签和附件也会保留。</string>
     <string name="trash_title">回收站</string>
     <string name="trash_back">返回</string>
     <string name="trash_empty_title">回收站是空的。删除的笔记会在这里留 30 天。</string>
@@ -72,7 +84,7 @@
     <string name="trash_cleanup_today">今天清理</string>
     <string name="trash_deleted_at">删除于 %1$s</string>
     <string name="trash_confirm_title">永久删除这篇笔记？</string>
-    <string name="trash_confirm_body">正文会被清除，且无法恢复。仍可通过备份找回。</string>
+    <string name="trash_confirm_body">笔记和附件将永久删除，此操作无法撤销。</string>
     <string name="trash_confirm_action">永久删除</string>
     <string name="trash_cancel">取消</string>
 

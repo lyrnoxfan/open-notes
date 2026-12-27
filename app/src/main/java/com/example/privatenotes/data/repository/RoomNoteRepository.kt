@@ -25,6 +25,9 @@ class RoomNoteRepository(
 
     override fun observeTrash(): Flow<List<NoteEntity>> = noteDao.observeTrash()
 
+    override fun observeTrashPreviews(term: String) =
+        noteDao.observeTrashPreviews(LikePattern.escape(term.trim()))
+
     override fun observeNotes(term: String, tagId: String?): Flow<List<NoteWithTags>> =
         noteDao.observeNotesWithTags(LikePattern.escape(term.trim()), tagId)
 
@@ -103,7 +106,7 @@ class RoomNoteRepository(
 
     override suspend fun permanentlyDelete(id: String) {
         database.withTransaction {
-            val note = noteDao.findById(id) ?: return@withTransaction
+            val note = noteDao.findStamp(id) ?: return@withTransaction
             if (note.deletedAt == null) {
                 throw IllegalStateException("Only a trashed note can be permanently deleted")
             }
